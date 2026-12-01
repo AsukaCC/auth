@@ -5,6 +5,7 @@ services:
     image: ${AUTH_IMAGE:-auth-center:local}
     build:
       context: .
+      target: server
     restart: unless-stopped
     depends_on:
       deploy-agent:
@@ -42,7 +43,7 @@ services:
     image: ${AUTH_DEPLOY_AGENT_IMAGE:-auth-center-deploy-agent:local}
     build:
       context: .
-      dockerfile: Dockerfile.agent
+      target: agent
     restart: unless-stopped
     user: "0:0"
     environment:

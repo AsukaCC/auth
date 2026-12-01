@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -53,21 +54,10 @@ type User struct {
 	Created  int64  `json:"created_at"`
 }
 
-const schema = `
-PRAGMA foreign_keys=ON;
-PRAGMA journal_mode=WAL;
-CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT NOT NULL COLLATE NOCASE UNIQUE,name TEXT NOT NULL,password TEXT NOT NULL,role TEXT NOT NULL DEFAULT 'user',disabled INTEGER NOT NULL DEFAULT 0,totp TEXT NOT NULL DEFAULT '',pending_totp TEXT NOT NULL DEFAULT '',last_totp INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS applications(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL,owner_id TEXT NOT NULL REFERENCES users(id),created_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS api_keys(id TEXT PRIMARY KEY,app_id TEXT NOT NULL REFERENCES applications(id),name TEXT NOT NULL,prefix TEXT NOT NULL,hash TEXT NOT NULL UNIQUE,scopes TEXT NOT NULL,created_at INTEGER NOT NULL,last_used INTEGER NOT NULL DEFAULT 0,revoked INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),app_id TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,ip TEXT NOT NULL,agent TEXT NOT NULL,last_seen INTEGER NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS recovery(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),hash TEXT NOT NULL UNIQUE,expires_at INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS appeals(id TEXT PRIMARY KEY,email TEXT NOT NULL,contact TEXT NOT NULL,reason TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',note TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL,resolved_at INTEGER NOT NULL DEFAULT 0);
-CREATE UNIQUE INDEX IF NOT EXISTS pending_appeal ON appeals(email COLLATE NOCASE) WHERE status='pending';
-CREATE TABLE IF NOT EXISTS backup_codes(user_id TEXT NOT NULL REFERENCES users(id),hash TEXT NOT NULL UNIQUE);
-CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,ip TEXT NOT NULL,created_at INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS session_user ON sessions(user_id);
-`
+//go:embed schema/base.sql
+var baseSchema string
+
+var schema = "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;\n" + baseSchema
 
 func New(cfg Config) (*App, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0700); err != nil {

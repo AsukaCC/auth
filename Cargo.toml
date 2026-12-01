@@ -1,0 +1,13 @@
+[workspace]
+resolver = "3"
+members = ["rust/auth-core", "rust/authctl", "rust/auth-server", "rust/deploy-agent"]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.91"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1"
+rusqlite = { version = "0.32.1", features = ["bundled", "backup"] }
+tempfile = "3"

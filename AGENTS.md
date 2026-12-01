@@ -1,8 +1,15 @@
 # 项目开发指南
 
-本文件适用于整个仓库。Auth Center 是 React + TypeScript + Go 的身份与访问管理系统，使用 SQLite 持久化；界面和用户提示默认使用简体中文。
+本文件适用于整个仓库。Auth Center 使用 React、TypeScript、Rust 和 SQLite；界面和用户提示默认使用简体中文。
 
 ## 项目结构
+
+- `rust/auth-server`：Axum 认证 API、SQLite 工作线程、SMTP/OAuth、管理和静态托管。
+- `rust/auth-core`：主密钥、密码学、持久化、单实例锁、结构 4 迁移和备份。
+- `rust/deploy-agent`：独立 Unix socket 代理、发布检查和持久化任务。仅此服务持有 Docker 权限。
+- `rust/authctl`：宿主机离线安装、升级、恢复、兼容切换及发布打包。
+
+以下 Go 模块为 1.x 兼容基准与测试夹具，不得纳入生产镜像或作为回退目标。
 
 - `cmd/server/main.go`：服务入口、环境变量和 HTTP 服务生命周期。
 - `internal/auth/store.go`：SQLite 表结构、持久化、主密钥和加密工具。
@@ -15,7 +22,7 @@
 - `web/src/main.tsx`：React 页面、表单、弹窗和 API 调用。
 - `web/src/style.css`：界面样式和响应式布局。
 - `Dockerfile`、`compose.yaml`、`.env.docker.example`：容器构建与部署。
-- `VERSION`、`scripts/release.sh`、`authctl.sh`：离线发布包、版本更新、备份与回退；`internal/auth/version.go` 定义结构兼容版本。
+- `VERSION`：Rust 发布版本；`rust/auth-core/src/lib.rs` 定义当前结构兼容版本。
 - `README.md`：启动、接口约定、部署和数据备份说明。
 
 ## 常用命令
@@ -23,10 +30,11 @@
 ```sh
 # 首次开发：复制 .env.example 为 .env，填写 AUTH_ADMIN_EMAIL 和 AUTH_ADMIN_PASSWORD。
 # 然后分别在两个终端运行
-go run ./cmd/server
+make dev
 cd web && npm ci && npm run dev
 
 # 后端检查，在仓库根目录运行
+make test-rust
 go test ./...
 go vet ./...
 
@@ -47,14 +55,14 @@ docker compose ps
 
 # 离线包与隔离 Docker 发布测试（测试工具额外需要 Python 3.12+）
 make release
-python3 scripts/test_release.py dist/auth-center-1.0.0-amd64.tar.gz
+python3 scripts/test_rust_bundle.py target/debug/authctl auth-center:2.0.0-amd64 auth-center-deploy-agent:2.0.0-amd64
 ```
 
-开发地址为 `http://127.0.0.1:5173`，Go 默认监听 `127.0.0.1:8080`。Vite 代理 `/api` 和 `/v1`；生产环境由 Go 直接托管 `web/dist`。`/healthz` 用于容器健康检查。
+开发地址为 `http://127.0.0.1:5173`，Rust 默认监听 `127.0.0.1:8080`。Vite 代理 `/api` 和 `/v1`；生产环境由 Rust 托管 `web/dist`。`/healthz` 用于容器健康检查。
 
 ## 修改约定
 
-- 先阅读相关模块，沿用现有 Go 标准库 HTTP、database/sql、React 和 lucide-react 的用法。
+- 先阅读相关模块，沿用 Axum、rusqlite、React 和 lucide-react 的用法。Rust 修改运行 `cargo fmt --all` 和 `make test-rust`。
 - 修改保持聚焦；不要因小功能重构全部路由、引入新的前端框架或替换数据库。
 - 手工编辑使用 `apply_patch`；Go 修改后运行 `gofmt`。不要改生成的 `web/dist`、`node_modules` 或二进制。
 - 前端保持现有中文界面、响应式布局、可访问的表单标签、加载状态和错误反馈。
@@ -84,7 +92,7 @@ python3 scripts/test_release.py dist/auth-center-1.0.0-amd64.tar.gz
 - 表结构的 `CREATE TABLE IF NOT EXISTS` 不会升级已有表。修改存量结构时，提供可重复执行的迁移和已有数据的兼容验证。
 - `/data` 必须持久化，并同时保存数据库、WAL 和 `master.key`。主密钥不可在镜像构建时生成或在重建容器时替换。
 - 同一个数据卷只运行一个 Auth 实例；不要直接给当前 SQLite 部署增加多副本。
-- Docker 使用非 root 用户，前端构建和 Go 编译在多阶段构建中完成；宿主机无需安装 Go 或 Node.js。
+- Auth 容器使用非 root 用户；前端与 Rust 编译在多阶段构建中完成；部署宿主机无需安装 Rust、Go 或 Node.js。
 - Compose 默认只发布到 `127.0.0.1:8080`。公网部署设置实际 `AUTH_PUBLIC_URL`，通过 HTTPS 代理访问时启用 `AUTH_SECURE_COOKIE=true`。
 - 程序使用 godotenv 自动读取当前工作目录 `.env`，已有进程环境变量优先；dotenv 解析错误不得输出可能含密码的原始行。Docker Compose 读取根目录 `.env` 并注入 `AUTH_ADMIN_*` 等环境变量；Docker 配置样例是 `.env.docker.example`。
 - 不自动执行 `docker compose down -v`、删除用户数据卷或覆盖用户数据库。重建与升级必须保留数据卷；只允许清理本次验证创建且确定不含用户数据的临时测试卷。

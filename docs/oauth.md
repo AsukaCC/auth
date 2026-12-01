@@ -168,7 +168,7 @@ res.redirect('/');
 
 审计动作新增 `oauth.configure`、`oauth.bind`、`oauth.unbind`、`oauth.redirects`；成功登录和注册继续记录 `auth.login`、`auth.register`，统计沿用已有机制。审计只记录服务名称/应用 ID，不记录 Secret、Token、verifier、state 或用户提交的验证码。
 
-数据库结构 **2 → 3** 新增独立表，不改变原用户的密码、邮箱、角色、会话、2FA、资料或主密钥。迁移在事务中完成，可重复执行，保留原统计不重复回填。结构 1 也可直接迁移至 3。旧版部署代理仅支持结构 1/2，首次升级本功能需使用**完整新安装包**在原目录更新代理和工具：
+以下为 **1.x 历史记录**；升级到 2.0 请使用 [Rust 结构 4 单向迁移指南](rust-migration.md)，不要执行旧工具。历史结构 **2 → 3** 新增独立表，不改变原用户的密码、邮箱、角色、会话、2FA、资料或主密钥。
 
 ```sh
 sudo env AUTH_ALLOW_SCHEMA_UPGRADE=true ./authctl.sh update

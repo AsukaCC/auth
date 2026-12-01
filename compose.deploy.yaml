@@ -5,7 +5,7 @@ services:
     image: ${AUTH_DEPLOY_AGENT_IMAGE:-auth-center-deploy-agent:local}
     build:
       context: .
-      dockerfile: Dockerfile.agent
+      target: agent
     restart: unless-stopped
     # This service manages Docker; it is separate from the unprivileged app.
     user: "0:0"

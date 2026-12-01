@@ -1,0 +1,21 @@
+[package]
+name = "auth-core"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+aes-gcm = "0.10"
+anyhow.workspace = true
+base64 = "0.22"
+bcrypt = "0.17"
+data-encoding = "2"
+email_address = "0.2"
+hex = "0.4"
+rand = "0.8"
+rusqlite.workspace = true
+sha2 = "0.10"
+zeroize = "1"
+
+tempfile.workspace = true

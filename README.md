@@ -1,19 +1,21 @@
 # Auth Center
 
-React + TypeScript + Go 身份与访问管理系统。使用 SQLite 持久化，首次启动时根据 `.env` / 环境变量创建管理员，网页仅提供登录，没有公开的管理员初始化入口。
+React + TypeScript 前端、Rust 后端的身份与访问管理系统。使用 SQLite 持久化，首次启动时根据 `.env` / 环境变量创建管理员，网页仅提供登录，没有公开的管理员初始化入口。
 
 后续开发请先阅读 [AGENTS.md](AGENTS.md)。使用 Docker 部署可直接跳到下方的 [Docker 部署](#docker-部署)。
 
+2.0 的认证服务、部署代理和管理工具均为 Rust。Go 代码仅用于历史兼容验证。升级旧实例请先阅读 [Rust 迁移说明](docs/rust-migration.md)，不要直接用新容器打开旧卷。
+
 ## 本地运行
 
-需要 Go 1.26+、Node.js 22+。
+需要 Rust 1.91.1+、Node.js 22+。运行历史兼容测试另需 Go 1.26+。
 
 ```sh
 # 在项目根目录准备配置，然后填写管理员邮箱和密码
 cp .env.example .env
 
 # 终端一，项目根目录
- go run ./cmd/server
+ make dev
 
 # 终端二
  cd web
@@ -21,7 +23,19 @@ cp .env.example .env
  npm run dev
 ```
 
-在 `.env` 中填写 `AUTH_ADMIN_EMAIL`、`AUTH_ADMIN_PASSWORD`，可选填写 `AUTH_ADMIN_NAME`，再启动服务。访问 http://127.0.0.1:5173 ，使用配置的管理员账户登录。开发服务器将 `/api`、`/v1`、`/health` 和 `/healthz` 转发到 Go 服务。使用其他地址时，设置 `AUTH_PUBLIC_URL` 为浏览器实际访问的完整地址。
+在 `.env` 中填写 `AUTH_ADMIN_EMAIL`、`AUTH_ADMIN_PASSWORD`，可选填写 `AUTH_ADMIN_NAME`，再启动服务。访问 http://127.0.0.1:5173 ，使用配置的管理员账户登录。开发服务器将 `/api`、`/v1`、`/health` 和 `/healthz` 转发到 Rust 服务。使用其他地址时，设置 `AUTH_PUBLIC_URL` 为浏览器实际访问的完整地址。
+
+## 页面地址
+
+登录入口为 `/`，登录后的概览为 `/overview`。控制台支持直接打开、刷新、收藏页面和浏览器前进后退。未登录时打开控制台页面会先进入登录页，通过密码登录后返回有权访问的目标页。
+
+| 使用场景 | 页面路径 |
+| --- | --- |
+| 账户 | `/profile`、`/security`、`/sessions`、`/audit`、`/docs` |
+| 开发者与管理员 | `/applications`、`/keys` |
+| 管理员 | `/admin/users`、`/admin/analytics`、`/admin/oauth`、`/admin/mail`、`/admin/appeals`、`/admin/deployment` |
+| 单个用户详情（管理员） | `/admin/users/{用户ID}` |
+| 找回与第三方登录 | `/forgot-password`、`/account-appeal`、`/reset-password`、`/oauth/complete` |
 
 ## 管理员初始化
 
@@ -33,7 +47,7 @@ cp .env.example .env
 
 用户表已有数据时跳过初始化，兼容旧版已通过网页创建的账户。重启、升级或修改 `.env` 不会覆盖已有邮箱、姓名、角色、停用状态、密码或 2FA，也不会根据新邮箱增建管理员。修改密码请通过账户安全或找回流程操作；初始化配置不是重置密码接口。
 
-本地 Go 程序自动读取当前工作目录的 `.env`，已有进程环境变量优先。Docker Compose 从 `.env` 读取上述配置并注入容器，文件不会打包进镜像。密码含 `$`、`#`、空格等字符时，使用 dotenv 的单引号格式，例如 `AUTH_ADMIN_PASSWORD='这里填写你设置的密码'`，不要使用示例文字作为实际密码。不要输出完整 `docker compose config` 或容器环境到日志，以免泄露初始化密码。
+本地 Rust 程序自动读取当前工作目录的 `.env`，已有进程环境变量优先。Docker Compose 从 `.env` 读取上述配置并注入容器，文件不会打包进镜像。密码含 `$`、`#`、空格等字符时，使用 dotenv 的单引号格式，例如 `AUTH_ADMIN_PASSWORD='这里填写你设置的密码'`，不要使用示例文字作为实际密码。不要输出完整 `docker compose config` 或容器环境到日志，以免泄露初始化密码。
 
 ## 功能
 
@@ -171,10 +185,10 @@ curl http://127.0.0.1:8080/v1/session \
 
 ```sh
 make build
-AUTH_PUBLIC_URL=http://127.0.0.1:8080 ./auth-server
+make run
 ```
 
-Go 服务直接托管构建后的 React 文件，访问 http://127.0.0.1:8080 。
+Rust 服务直接托管构建后的 React 文件，访问 http://127.0.0.1:8080 。
 
 环境变量（本地参考 `.env.example`；程序自动加载 `.env`，进程环境变量优先）：
 
@@ -193,7 +207,7 @@ Go 服务直接托管构建后的 React 文件，访问 http://127.0.0.1:8080 �
 
 ## Docker 部署
 
-需要 Docker Engine / Docker Desktop 和 Docker Compose v2.20+。镜像会构建 React 和 Go，宿主机无需安装 Node.js、Go 或 SQLite。一个容器同时提供前端与 API。
+需要 Docker Engine / Docker Desktop 和 Docker Compose v2.20+。镜像会构建 React 和 Rust，宿主机无需安装 Node.js、Rust 或 SQLite。一个容器同时提供前端与 API。
 
 ### 一键启动
 
@@ -206,11 +220,11 @@ docker compose up -d --build --wait
 docker compose ps
 ```
 
-配置完成后也可使用 `make docker-up`。浏览器访问 http://127.0.0.1:8080 ，使用 `.env` 中配置的管理员账户登录。默认仅绑定本机回环地址，并在 `auth-center_auth-data` 命名卷中保存数据库和主密钥；镜像及容器重建不会清空数据。该卷独立于直接运行 Go 时使用的本地 `./data` 目录。首次未填写管理员配置时容器会退出，`--wait` 不能成功；通过 `docker compose logs auth` 查看缺少哪个配置项。
+配置完成后也可使用 `make docker-up`。浏览器访问 http://127.0.0.1:8080 ，使用 `.env` 中配置的管理员账户登录。默认仅绑定本机回环地址，并在 `auth-center_auth-data` 命名卷中保存数据库和主密钥；镜像及容器重建不会清空数据。该卷独立于直接运行 Rust 时使用的本地 `./data` 目录。首次未填写管理员配置时容器会退出，`--wait` 不能成功；通过 `docker compose logs auth` 查看缺少哪个配置项。
 
 Auth 容器以 UID/GID `10001:10001` 运行，根文件系统只读，只有 `/data` 数据卷和 `/tmp` 可写。`/healthz` 检查数据库连接，正常返回 HTTP 204，Docker 状态显示 `healthy`。健康状态不会检查第三方 SMTP 的送达情况。
 
-Docker 部署默认同时启动独立的 `deploy-agent` 服务，无需额外开启网页更新。它拥有安装目录读写与 Docker 控制权，用于停服备份、健康检查和兼容回退；Auth 只读挂载本地 Socket，不具备 Docker 权限。首次安装会等待代理就绪，管理页可直接检查正式发布。源码开发直接运行 Go 时不启动该代理。
+Docker 部署默认同时启动独立的 `deploy-agent` 服务，无需额外开启网页更新。它拥有安装目录读写与 Docker 控制权，用于停服备份、健康检查和兼容回退；Auth 只读挂载本地 Socket，不具备 Docker 权限。首次安装会等待代理就绪，管理页可直接检查正式发布。源码开发直接运行 Rust 时不启动该代理。
 
 ### 修改端口与访问域名
 
@@ -221,7 +235,7 @@ Docker 部署默认同时启动独立的 `deploy-agent` 服务，无需额外开
 docker compose up -d --wait
 ```
 
-Compose 会自动读取 `.env`；请使用 `.env.docker.example`，不要复制面向本机 Go 开发的 `.env.example`。
+Compose 会自动读取 `.env`；请使用 `.env.docker.example`，不要复制面向本机 Rust 开发的 `.env.example`。
 
 | Compose 配置 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -267,51 +281,9 @@ docker compose up -d --wait
 
 ### 版本发布、更新与回退
 
-发布者在源码目录执行（仅本地生成安装包，不会自动上传或发布到 GitHub）：
+`make release` 构建 Linux AMD64 离线包；ARM64 使用 `AUTH_RELEASE_PLATFORM=linux/arm64 make release`。包内含两个 Rust 镜像和本机 `authctl`，部署主机无需编译器。只使用受信任的发行包。
 
-```sh
-# 默认版本来自 VERSION，默认目标是 Linux x86_64
-make release
-# 或指定新的版本号、目标服务器架构
-AUTH_RELEASE_PLATFORM=linux/arm64 ./scripts/release.sh 1.0.1
-```
-
-输出 `dist/auth-center-<版本>-<架构>.tar.gz`，内含离线 Docker 镜像、校验值、Compose 和 `authctl.sh`。相同输出文件不允许覆盖。正式发布应先执行项目测试，同一版本号只能对应一份构建。安装包仅从受信任的渠道获取；SHA-256 校验用于检测损坏，并不代替发行者签名。版本号编译到程序中，控制台左下角和 `/api/status` 可查看；直接 `go run` 或普通 Docker 开发构建显示 `dev`。
-
-部署主机只需 Docker、Compose 和常见 Unix 工具（sh、tar、sha256sum 或 shasum），不需要 Go、Node.js。首次安装示例：
-
-```sh
-# 将下载的发行包放在 /tmp 等目录，所有版本都解压到同一个 auth-center 目录
-tar -xzf /tmp/auth-center-1.0.0-amd64.tar.gz
-cd auth-center
-cp .env.docker.example .env
-# 编辑 .env，填写管理员和访问地址
-./authctl.sh install
-./authctl.sh status
-```
-
-新版本发布后，在 **auth-center 的父目录** 解压新包，覆盖工具和版本指针；安装包不会包含或覆盖 `.env`、`.deployment`、备份和数据卷：
-
-```sh
-tar -xzf /tmp/auth-center-1.0.1-amd64.tar.gz
-cd auth-center
-./authctl.sh update
-# 需要时切回上一个成功部署的镜像
-./authctl.sh rollback
-```
-
-- 更新先校验镜像和包摘要、记录操作状态，停服备份整个数据卷，再启动新版本并等待健康检查。新版本失败时尝试自动切回原镜像；失败操作返回非零退出码。
-- **安装目录的 `packages/` 只保留当前与上一可回退版本**。成功更新或回退后清理更早的托管镜像包；重复 `update` 相同版本不会重新安装。不要把用户文件放入 `packages/`。源码端 `dist/` 的发行存档、外部下载目录、Docker 缓存及数据备份不会被自动删除。
-- `backups/` 中的数据库、WAL 和主密钥备份采用私有权限单独保留，请定期转存到安全位置并按自己的保留周期清理。它们不属于旧安装包。
-- 回退切换镜像并保留当前数据库，包括更新之后新建的账户与会话，不恢复旧备份、不丢弃新数据。当前结构版本为 `2`：启动时事务性创建资料、内部标签、每日活跃表和索引，从旧结构 `0/1` 的保留审计与会话回填统计；重复启动不重复计数，密码、会话和主密钥保留。遇到更高数据库版本会拒绝启动。
-- **跨结构发布升级须显式执行 `sudo env AUTH_ALLOW_SCHEMA_UPGRADE=true ./authctl.sh update`（接管旧部署时用 `adopt`）**，工具先停服备份，再写入 `.deployment/schema-floor` 保护记录并启动迁移。当前结构为 **3**，支持从 1/2 迁移；结构 2 新增资料/分析，结构 3 新增 OAuth 身份绑定、临时授权和应用回调表。升级后不可回退较低结构镜像。迁移期间健康失败或进程中断，`recover` 只尝试向前启动兼容的新镜像，失败保留记录和备份；禁止自动降级、自动覆盖数据库恢复旧备份。旧版代理仅支持结构 1/2，首次升级结构 3 请使用完整新安装包更新工具与代理。相同结构版本内仍支持网页更新、自动恢复与回退。请保留 `.deployment/` 的结构保护记录。
-- `.deployment/` 保存当前/上一镜像的不可变 ID、各版本 Compose 快照和操作记录；请保留。进程中断后执行 `./authctl.sh recover`。若操作锁仍存在，先确认没有发布命令在运行，再执行 `rmdir .deployment/operation.lock` 后重试；不要删除整个 `.deployment`。
-- 数据目录有进程级文件锁，退出后由系统释放；不要手工删除 `.instance.lock`。同一数据目录禁止多实例并行访问。
-- `install` 检测已有实例/数据卷后拒绝重复安装；已有源码 Compose 部署可以在**原部署目录**解压发布包内容后执行 `./authctl.sh adopt`，纳入版本管理。需先启动原部署，默认项目名 `auth-center`，标准数据卷 `auth-center_auth-data`，原镜像保留为 `legacy` 回退点。自定义 Compose 项目首次接管时通过 `AUTH_PROJECT_NAME` 指定，之后固定记录，不要切换安装目录。
-
-管理员可在「系统更新」页面检查正式发布、提交更新任务和兼容回退。1.2.2 起标准 Docker 安装和完整发行包的 `install/update/adopt` 默认启动代理，旧版未接入的服务器使用完整新发行包升级一次即可。安装和迁移方式、API 权限及恢复步骤见 [网页更新指南](docs/web-updates.md)。Auth 容器不挂载 Docker Socket；高权限部署操作由独立代理完成。更新仍会短暂停服。
-
-`make release` 现在同时输出同名 `.update.json` 更新清单，安装包附带独立代理镜像。推送更高的 `VERSION` 到 `main` 后，GitHub Actions 自动测试、构建两种架构并创建正式 GitHub Release；仅推送源码不会生成新版本。
+新安装使用 `./authctl install .`。从 Go 升级请按 [单向迁移步骤](docs/rust-migration.md) 在宿主机执行；不能通过网页发起首次升级。仅允许相同数据库结构的 Rust 镜像之间回退。
 
 ### 站点图标与 SEO
 
@@ -343,7 +315,7 @@ docker compose run --rm --no-deps -T --entrypoint tar auth \
 docker compose up -d --wait
 ```
 
-如果要将原来的本机 `./data` 迁移到 Docker，先停止本机 Go 服务，然后归档整个目录，再按上面的空卷恢复步骤导入。不要只复制 `auth.db` 而遗漏主密钥或 WAL：
+如果要将原来的本机 `./data` 迁移到 Docker，先停止本机服务，然后归档整个目录，再按上面的空卷恢复步骤导入。不要只复制 `auth.db` 而遗漏主密钥或 WAL：
 
 ```sh
 umask 077
