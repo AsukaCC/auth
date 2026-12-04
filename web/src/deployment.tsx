@@ -413,7 +413,7 @@ export function Deployment({ api, tfa }: { api: API; tfa: boolean }) {
                     </p>
                     {!status.managed && (
                       <p className="text-sm text-muted-foreground">
-                        首次网页更新会接管当前单实例部署，并保留原镜像用于兼容回退。
+                        当前部署可检查正式版本。网页更新和回退需先通过宿主机工具完成托管安装。
                       </p>
                     )}
                     {status.pending && (

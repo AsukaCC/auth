@@ -164,19 +164,23 @@ impl Agent {
         };
         let inner = self.inner.lock().unwrap();
         let locked = inner.active || state.join("operation.lock").try_exists()?;
-        let v = semver::Version::parse(current["version"].as_str().context("镜像版本无效")?)?;
+        let v = current["version"]
+            .as_str()
+            .and_then(|s| semver::Version::parse(s).ok());
         let newer = inner
             .release
             .as_ref()
             .and_then(|r| semver::Version::parse(&r.manifest.version).ok())
-            .is_some_and(|n| n.cmp_precedence(&v).is_gt());
+            .zip(v.as_ref())
+            .is_some_and(|(n, v)| n.cmp_precedence(v).is_gt());
         let can_rollback = previous
             .as_ref()
             .and_then(|p| semver::Version::parse(p["version"].as_str()?).ok())
-            .is_some_and(|p| p.cmp_precedence(&v).is_lt())
+            .zip(v.as_ref())
+            .is_some_and(|(p, v)| p.cmp_precedence(v).is_lt())
             && fs::read_to_string(state.join("schema-floor")).is_ok_and(|s| s.trim() == "4");
         Ok(
-            json!({"connected":true,"enabled":true,"current":current,"previous":previous,"managed":managed,"pending":pending,"locked":locked,"rollback_allowed":can_rollback&&!pending&&!locked,"update_available":newer&&managed&&health=="healthy"&&!pending&&!locked,"repository":self.repo,"platform":format!("linux-{}",self.arch),"job":inner.job,"release":inner.release,"message":""}),
+            json!({"connected":true,"enabled":true,"current":current,"previous":previous,"managed":managed,"pending":pending,"locked":locked,"rollback_allowed":can_rollback&&!pending&&!locked,"update_available":newer&&managed&&health=="healthy"&&!pending&&!locked,"repository":self.repo,"platform":format!("linux-{}",self.arch),"job":inner.job,"release":inner.release,"message":if v.is_none() {"当前镜像没有可比较的版本号，可检查正式发布。"} else {""}}),
         )
     }
     fn step(&self, j: &mut Job, status: &str, stage: &str, message: &str) -> Result<()> {
@@ -241,15 +245,14 @@ async fn status(State(a): State<Shared>) -> Reply {
 }
 async fn check(State(a): State<Shared>) -> Reply {
     tokio::task::spawn_blocking(move || {
-        let r = release::check(&a.repo, a.arch, a.token.as_deref())?;
+        let r = release::check(&a.repo, a.arch, a.token.as_deref())
+            .map_err(|e| err(StatusCode::BAD_GATEWAY, release::check_message(&e)))?;
         let result = json!(r);
         a.inner.lock().unwrap().release = Some(r);
-        Ok::<_, anyhow::Error>(Json(result))
+        Ok(Json(result))
     })
     .await
-    .ok()
-    .and_then(Result::ok)
-    .ok_or_else(|| err(StatusCode::BAD_GATEWAY, "无法验证正式 Rust 发布清单"))
+    .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "检查任务中断"))?
 }
 async fn create(
     State(a): State<Shared>,
