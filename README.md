@@ -54,7 +54,7 @@ cp .env.example .env
 - 个人资料：姓名、电话（未验证）、组织、部门、职位、地区、简介、语言和时区偏好；本人编辑、管理员查看。资料与管理员内部标签使用版本检查防止并发覆盖。
 - 管理员用户分析：独立用户在线、日/7 日/30 日活跃、登录/新增趋势、应用分布、角色与 2FA 构成；支持分页搜索和个人用户详情、内部标签与备注。统计按 UTC 自然日，心跳不等于实际停留时长。
 - 管理员：用户角色与停用、第三方 SMTP 邮件配置和测试、找回申诉、全局审计。
-- 开发者：创建自己的应用，为应用签发、查看与撤销 API Key。管理员可管理所有应用。
+- 管理员创建应用并管理各应用的角色、成员授权和 Key。开发者可维护已有归属应用及其普通业务 Key。
 - 普通用户：密码修改、TOTP 验证器绑定与关闭、一次性备用码、查看并撤销自己的应用登录会话。
 - 账户恢复：邮件启用时发送 30 分钟有效的一次性找回链接；未启用时只允许管理员核实申诉并提供找回链接。邮件不可用时也能申诉。
 - 邮件支持 SMTP STARTTLS（通常 587）和隐式 TLS（通常 465），可使用邮箱服务商的专用授权码。
@@ -98,6 +98,42 @@ try {
 
 ## 第三方接入
 
+### 应用业务权限
+
+接入方可以在控制台「接入文档」下载完整指南，或直接读取部署站点的 `/guides/application-permissions.md`。文档提供服务端凭据配置、可运行的 curl 命令、JSON 响应和撤销验证。[应用权限 API 对接指南](web/public/guides/application-permissions.md)
+
+管理员在「应用管理 → 业务权限」添加自定义角色（如 `reviewer`），为操作（如 `orders.approve`）勾选角色并保存。随后搜索用户，勾选一个或多个角色并保存用户授权。权限取所选角色的并集。角色、规则和成员授权均按应用隔离，同名角色可在不同应用拥有不同权限。删除角色会同步清除本应用中的关联授权，重新创建同名角色需要重新分配用户。
+
+有效的平台管理员在每个应用中自动拥有**全部已定义的业务权限**。未定义的权限统一拒绝。也可显式将某一操作授予该应用中所有平台普通用户或所有平台开发者。旧规则继续按原有的全局角色匹配。应用角色只用于业务操作，平台角色由控制台管理员单独维护。
+
+业务服务执行受保护操作前，从服务端代码确定操作标识，用当前用户的 Bearer 会话发起检查：
+
+```sh
+curl --fail-with-body "$AUTH_BASE_URL/v1/permissions/orders.approve" \
+  -H "X-API-Key: $AUTH_APP_API_KEY" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+仅 HTTP 200 且 `allowed` 为 `true` 时放行，响应还包含 `app_id`、`user_id` 和 `permission`。401 表示凭据无效、会话过期或所属应用不匹配；403 表示 Key 缺少 scope，或用户当前角色没有该权限；格式错误的标识返回 400。检查使用当前规则和角色，业务端在网络异常时也应拒绝该操作。单条记录的归属（例如只能编辑本人的订单）由业务端另行检查。
+
+#### 管理和查询接口
+
+管理员通过控制台 `POST /api/applications` 创建应用，请求体为 `{"name":"订单系统","description":"审批与履约"}`。业务系统使用下列接口，所有请求携带服务端 `X-API-Key` 和本应用的 `Authorization: Bearer <access_token>`。
+
+| 方法与路径 | Key scope | 行为 |
+| --- | --- | --- |
+| `GET /v1/session/permissions` | `permissions:check` | 查询当前用户在本应用的 `platform_role`、自定义 `roles` 和有效 `permissions` |
+| `GET /v1/permissions/{permission}` | `permissions:check` | 校验当前用户的单项权限 |
+| `GET / PUT /v1/applications/{id}/permissions` | `permissions:manage` | 读取、整份保存角色和规则 |
+| `GET /v1/applications/{id}/members?page=1` | `permissions:manage` | 列出已显式分配角色的用户，每页 25 人，返回 `items` 和 `has_more` |
+| `GET / PUT /v1/applications/{id}/members/{uid}/roles` | `permissions:manage` | 查看目标用户的角色及有效权限，或替换其自定义角色 |
+
+管理接口同时校验当前平台管理员身份，以及 Key、会话和路径的应用归属。管理 scope 仅由管理员签发，普通业务后端使用独立的鉴权 Key。控制台的对应管理路径使用 `/api/applications/{id}/…` 和管理员 Cookie。
+
+保存策略时使用读取到的 `revision`，例如 `{"expected_revision":0,"custom_roles":["reviewer"],"rules":[{"permission":"orders.approve","roles":["reviewer"]}]}`。每个应用最多 64 个自定义角色和 128 条权限，标识长 1–64 字符，以小写字母开头，可含小写字母、数字、点、短横线和下划线。内置角色名保留。省略 `custom_roles` 保留已有角色定义。权限的角色列表为空时仅平台管理员可执行。
+
+分配角色前读取目标用户的授权，然后提交例如 `{"expected_revision":0,"policy_revision":1,"roles":["reviewer"]}`。清空 `roles` 撤销该用户的显式授权。版本冲突返回 409，应重新读取并核对修改后提交。授权变更于下一次请求生效。
+
 ### Google / GitHub 登录与绑定
 
 管理员在「第三方登录」配置 Google、GitHub OAuth Client ID、Client Secret 和精确回调地址；Secret 加密保存，登录页自动显示已启用的服务。已有用户在「账户安全」验证密码及已启用的 2FA 后绑定或解绑；相同邮箱不会自动合并账户，第三方登录继续要求本地 2FA。新身份能否注册由管理员分别控制，默认关闭；开放后仅创建普通用户，并要求设置本地密码。
@@ -125,7 +161,7 @@ try {
 
 功能核查和未实现项见 [功能核查](docs/function-review.md)；负载均衡、多实例与跨地域数据一致性方案见 [部署演进](docs/architecture.md)。当前仍仅支持单 SQLite Auth 实例。
 
-先由管理员将账户授予“开发者”角色，再创建应用与 API Key。Key 的完整值仅在创建时显示，必须存放在应用服务端。
+先由管理员创建应用，再为业务服务签发所需 scope 的 API Key。Key 的完整值仅在创建时显示，必须存放在应用服务端。
 
 | 端点 | 权限 | 请求内容 |
 | --- | --- | --- |
@@ -137,7 +173,7 @@ try {
 | `POST /v1/session/heartbeat` | `session:read` | Bearer Token |
 | `POST /v1/auth/logout` | 任意有效的本应用 Key | Bearer Token |
 
-所有接口都需要 `X-API-Key`。会话接口还需要 `Authorization: Bearer <access_token>`，Key 与 Token 必须属于同一应用。注册只创建全局普通用户，不自动登录；账户可在不同应用登录，管理员角色不会通过注册 API 授予。Key 权限约束应用调用的接口，并不限制已有用户可登录哪些应用；本版本不提供应用用户白名单、OAuth/OIDC、联合登录或 OAuth 同意页面。
+所有上述接口都需要 `X-API-Key`。会话接口还需要 `Authorization: Bearer <access_token>`，Key 与 Token 必须属于同一应用。注册创建全局普通用户。随后可通过密码登录或 Google/GitHub 授权流程获得应用会话。Key 的 scope 决定应用可调用的接口，应用权限规则决定当前用户可执行的业务操作。
 
 ```sh
 # 在应用服务端调用

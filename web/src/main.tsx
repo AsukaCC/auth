@@ -142,6 +142,7 @@ import { AdminInsights, ProfileEditor } from "./insights";
 import { actionLabel } from "./audit";
 import { Deployment } from "./deployment";
 import { IntegrationPrompt } from "./integration-prompt";
+import { ApplicationPermissions } from "./application-permissions";
 import {
   navigate,
   pageForPath,
@@ -723,11 +724,13 @@ function MailSettingsForm({
 function CreateKeyForm({
   apps,
   defaultAppId,
+  admin,
   busy,
   onSubmit,
 }: {
   apps: Application[];
   defaultAppId?: string;
+  admin: boolean;
   busy: boolean;
   onSubmit: (payload: {
     app_id: string;
@@ -739,6 +742,8 @@ function CreateKeyForm({
     ["auth:register", "注册账户", "允许应用创建普通用户账户"],
     ["auth:login", "账户登录", "验证密码和两步验证码，创建会话"],
     ["session:read", "读取与维护会话", "获取当前用户并更新在线心跳"],
+    ["permissions:check", "鉴定业务权限", "检查当前用户能否执行本应用的指定操作"],
+    ...(admin ? [["permissions:manage", "管理应用授权", "配合本应用的管理员会话管理角色、权限和用户授权"]] : []),
   ] as const;
   const [selectedScopes, setSelectedScopes] = useState<string[]>([
     "auth:register",
@@ -859,7 +864,7 @@ function ManageUserForm({
             普通用户 — 管理自己的账户与会话
           </NativeSelectOption>
           <NativeSelectOption value="developer">
-            开发者 — 创建应用并管理自己的 API Key
+            开发者 — 管理自己已有的应用和 API Key
           </NativeSelectOption>
           <NativeSelectOption value="admin">
             管理员 — 管理全部用户与系统配置
@@ -1707,7 +1712,7 @@ function App() {
               </div>
 
               <div className="flex items-center gap-2">
-                {page === "applications" ? (
+                {page === "applications" && user.role === "admin" ? (
                   <Button onClick={() => open("application")}>
                     <Plus className="size-4" />
                     创建应用
@@ -2238,6 +2243,7 @@ function App() {
                         </div>
 
                         <ApplicationOAuthSettings api={api} appID={a.id} />
+                        {user.role === "admin" && <ApplicationPermissions api={api} appID={a.id} />}
                       </CardContent>
                     </Card>
                   ))}
@@ -2247,9 +2253,9 @@ function App() {
                   <CardContent>
                     <EmptyState
                       title="连接你的第一个应用"
-                      description="为业务应用创建身份入口，通过授权的 API Key 接入注册和登录。"
+                      description="管理员创建应用后，可为业务服务签发 API Key。"
                       action={
-                        <Button onClick={() => open("application")}>
+                        user.role === "admin" && <Button onClick={() => open("application")}>
                           <Plus className="size-4" />
                           创建应用
                         </Button>
@@ -2667,6 +2673,7 @@ function App() {
 
           {modal?.type === "key" && (
             <CreateKeyForm
+              admin={user.role === "admin"}
               apps={apps}
               defaultAppId={modal.data?.id}
               busy={busy}
@@ -3183,7 +3190,7 @@ curl --fail-with-body '${location.origin}/api/health'`;
           </div>
           <CardTitle>开始连接你的应用</CardTitle>
           <CardDescription>
-            管理员授权开发者角色 → 创建应用 → 创建 API Key →
+            管理员创建应用 → 配置应用角色和用户授权 → 创建 API Key →
             在应用服务端调用接口。
           </CardDescription>
         </CardHeader>
@@ -3198,6 +3205,23 @@ curl --fail-with-body '${location.origin}/api/health'`;
       </Card>
 
       <IntegrationPrompt copy={copy} />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>应用权限 API 对接</CardTitle>
+          <CardDescription>以订单审批为例，从创建 reviewer 角色到验证撤销结果。</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-sm leading-relaxed">
+          <ol className="list-decimal space-y-2 pl-5">
+            <li>管理端使用 <code>permissions:manage</code> Key 和本应用的管理员 Bearer 会话，读取权限策略，再携带其版本保存角色和操作规则。</li>
+            <li>读取目标用户的角色，将 <code>reviewer</code> 加入已有集合。保存时携带成员版本和策略版本，收到 409 时重新读取并合并修改。</li>
+            <li>业务端使用 <code>permissions:check</code> Key 和实际操作者的 Bearer 会话，调用 <code>GET /v1/permissions/orders.approve</code>。仅在 HTTP 200 且 <code>allowed === true</code> 时执行审批。</li>
+          </ol>
+          <a href="/guides/application-permissions.md" download className="inline-flex text-primary underline">
+            下载完整权限 API 对接文档（Markdown，含 curl 命令及 JSON 响应）
+          </a>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>
@@ -3306,6 +3330,16 @@ curl --fail-with-body '${location.origin}/api/health'`;
                   "session:read",
                   "获取登录用户，需要 Bearer Token",
                 ],
+                [
+                  "GET",
+                  "/v1/permissions/{permission}",
+                  "permissions:check",
+                  "携带本应用 Bearer Token；已授权返回 200 和 allowed:true，未授权返回 403。",
+                ],
+                ["GET / PUT", "/v1/applications/{id}/permissions", "permissions:manage", "管理员读取或保存应用角色和权限规则，需要同应用管理员 Bearer Token。"],
+                ["GET", "/v1/session/permissions", "permissions:check", "查看当前用户在本应用的角色和有效权限。"],
+                ["GET", "/v1/applications/{id}/members", "permissions:manage", "管理员分页查看本应用已分配自定义角色的用户。"],
+                ["GET / PUT", "/v1/applications/{id}/members/{uid}/roles", "permissions:manage", "管理员查询用户的有效权限，或分配、撤销本应用角色。"],
                 [
                   "POST",
                   "/v1/session/heartbeat",

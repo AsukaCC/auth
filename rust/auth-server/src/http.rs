@@ -24,6 +24,7 @@ mod applications;
 mod deployment;
 mod insights;
 mod oauth;
+mod permissions;
 mod recovery;
 mod security;
 mod web;
@@ -175,6 +176,7 @@ pub fn router(mut store: Store, public_url: &str, secure: bool) -> Result<Router
     };
     Ok(Router::new()
         .merge(applications::routes())
+        .merge(permissions::routes())
         .merge(deployment::routes())
         .merge(insights::routes())
         .merge(oauth::routes())
@@ -343,6 +345,12 @@ async fn login(
     }
     Ok(res)
 }
+fn bearer(h: &HeaderMap) -> Option<String> {
+    string(h, "authorization")
+        .strip_prefix("Bearer ")
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+}
 async fn session(
     State(s): State<App>,
     OriginalUri(uri): OriginalUri,
@@ -353,9 +361,7 @@ async fn session(
         .starts_with("/v1/")
         .then(|| string(&h, "x-api-key"));
     let token = if api.is_some() {
-        string(&h, "authorization")
-            .strip_prefix("Bearer ")
-            .map(str::to_owned)
+        bearer(&h)
     } else {
         console_cookie(&h)
     }

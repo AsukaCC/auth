@@ -11,6 +11,8 @@ export const actionLabel: Record<string, string> = {
   "2fa.enable": "启用两步验证",
   "2fa.disable": "关闭两步验证",
   "application.create": "创建应用",
+  "application.permissions": "修改应用业务权限",
+  "application.member_roles": "分配应用用户角色",
   "key.create": "创建 API 密钥",
   "key.revoke": "撤销 API 密钥",
   "session.revoke": "撤销登录会话",

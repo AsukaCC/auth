@@ -116,6 +116,8 @@ Content-Type: application/json
 
 ### Node.js 服务端 PKCE 示例
 
+授权码交换返回的 `access_token` 可直接用于应用权限查询。业务后端携带同应用的 `permissions:check` Key 和该 Token，调用 `GET /v1/session/permissions` 获取有效权限，或调用 `GET /v1/permissions/{permission}` 校验单项操作。管理员管理成员授权时使用 `permissions:manage` Key 和本应用的平台管理员 Token。[角色分配、鉴权与撤销示例](../web/public/guides/application-permissions.md)
+
 以下示例省略框架路由和会话中间件；`req.session` 必须是与浏览器绑定的服务端会话，不能将 verifier 或 API Key 返回给前端。
 
 ```js

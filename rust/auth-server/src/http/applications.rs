@@ -51,7 +51,7 @@ pub(super) fn check_owner(tx: &Transaction, owner: &Owner, app: &str) -> Outcome
         Err(Error::Forbidden("没有此应用的管理权限"))
     }
 }
-fn audit(
+pub(super) fn audit(
     tx: &Transaction,
     uid: &str,
     action: &str,
@@ -93,6 +93,9 @@ async fn create_app(
 ) -> Outcome<(StatusCode, Json<Value>)> {
     let Json(i) = body.map_err(|_| Error::Invalid)?;
     managed(s, h, move |tx, owner| {
+        if !owner.admin {
+            return Err(Error::Forbidden("仅管理员可以创建应用"));
+        }
         if !name_ok(&i.name) || i.description.len() > 500 {
             return Err(Error::BadRequest("应用名称必填，描述最多 500 字节"));
         }
@@ -126,7 +129,8 @@ async fn create_key(
     let Json(i) = body.map_err(|_| Error::Invalid)?;
     managed(s,h,move|tx,owner|{check_owner(tx,&owner,&i.app_id)?;
         if !name_ok(&i.name)||i.scopes.is_empty(){return Err(Error::BadRequest("请填写密钥名称并选择权限"));}
-        if i.scopes.iter().enumerate().any(|(n,k)|!matches!(k.as_str(),"auth:register"|"auth:login"|"session:read")||i.scopes[..n].contains(k)){return Err(Error::BadRequest("权限范围无效或重复"));}
+        if i.scopes.contains(&"permissions:manage".to_owned()) && !owner.admin {return Err(Error::Forbidden("仅管理员可以签发权限管理 Key"));}
+        if i.scopes.iter().enumerate().any(|(n,k)|!matches!(k.as_str(),"auth:register"|"auth:login"|"session:read"|"permissions:check"|"permissions:manage")||i.scopes[..n].contains(k)){return Err(Error::BadRequest("权限范围无效或重复"));}
         let raw=format!("ak_{}",credentials::token());let id=credentials::id();tx.execute("INSERT INTO api_keys(id,app_id,name,prefix,hash,scopes,created_at) VALUES(?,?,?,?,?,?,unixepoch())",params![id,i.app_id,i.name,&raw[..11],credentials::digest(&raw),i.scopes.join(",")])?;audit(tx,&owner.uid,"key.create",&format!("{} {}",i.app_id,i.name),&ip)?;Ok((StatusCode::CREATED,Json(json!({"id":id,"key":raw}))))}).await
 }
 async fn revoke(

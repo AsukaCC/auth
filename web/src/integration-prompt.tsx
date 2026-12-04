@@ -31,7 +31,7 @@ export function IntegrationPrompt({ copy }: { copy: (text: string) => void }) {
 服务端配置
 AUTH_BASE_URL=${window.location.origin}
 AUTH_APP_API_KEY=<部署时通过服务端环境变量注入>
-将 AUTH_BASE_URL 设为业务服务端可访问的 Auth Center 根地址。开发者或管理员在 Auth Center 的「应用管理」创建应用，在「API 密钥」为该应用签发所需 scope。真实 Key 仅由部署人员配置，示例使用占位符。
+将 AUTH_BASE_URL 设为业务服务端可访问的 Auth Center 根地址。管理员在「应用管理」创建应用，在「API 密钥」为该应用签发所需 scope。真实 Key 仅由部署人员配置，示例使用占位符。
 
 密码登录与注册
 所有 /v1 请求都由业务服务端发起，携带 X-API-Key: <AUTH_APP_API_KEY>。有请求体时使用 Content-Type: application/json。
@@ -44,6 +44,12 @@ AUTH_APP_API_KEY=<部署时通过服务端环境变量注入>
 - GET /v1/session 需要 session:read，200 返回 app_id、session_id、user。受保护的业务入口通过此接口确认当前身份。
 - POST /v1/session/heartbeat 需要 session:read，无请求体，200 返回 {"ok":true}。需要在线状态时，仅在用户使用应用期间每 30 秒发送一次，退出后停止。
 - POST /v1/auth/logout 接受该应用任意有效 Key，无请求体，成功返回 {"ok":true}。退出时撤销远端会话并清除业务会话。Token 到期或会话失效后重新登录。
+
+业务操作鉴权
+本实例的完整接口及可运行示例位于 ${window.location.origin}/guides/application-permissions.md。集成测试使用独立应用和普通用户，验证授予 reviewer 后审批返回 200，撤销后以同一 Token 再查返回 403；另用独立应用验证同名角色的授权隔离。
+在「应用管理 → 业务权限」为操作标识勾选可执行的角色，并为业务服务端的 Key 开启 permissions:check。业务后端在执行操作前自行确定权限名，例如审批订单时调用 GET /v1/permissions/orders.approve，携带本应用的 X-API-Key 和当前用户的 Bearer Token。仅在 200 且 allowed === true 时继续。未知权限、角色不匹配或缺少 scope 返回 403，会话无效返回 401，服务异常时拒绝操作。涉及具体订单还需在业务端校验记录归属。
+GET /v1/session/permissions 返回当前用户的 platform_role、应用自定义 roles 和有效 permissions，可用于显示业务菜单。管理员自动拥有本应用已定义的权限，普通用户的多个应用角色权限取并集。
+业务系统需要管理授权时，使用专用 permissions:manage Key 及同应用平台管理员的 Bearer 会话。先 GET /v1/applications/{id}/permissions，再 PUT 到同一路径，例如 {"expected_revision":0,"custom_roles":["reviewer"],"rules":[{"permission":"orders.approve","roles":["reviewer"]}]}。GET /v1/applications/{id}/members?page=1 分页列出已分配用户。GET /v1/applications/{id}/members/{uid}/roles 读取成员版本和策略版本，再 PUT {"expected_revision":0,"policy_revision":1,"roles":["reviewer"]} 分配角色，传空数组撤销。版本请使用 GET 的实际值，遇到 409 重新读取并核对差异。应用 ID 取自服务端配置。
 
 按需接入 Google / GitHub
 仅当业务需要第三方登录时实现此段。管理员先启用相应服务商，开发者在应用设置中登记业务系统的精确回调地址。使用 auth:login，若允许新身份注册还需 auth:register 和服务商注册开关。
