@@ -1,3 +1,4 @@
+import { notifySuccess, notifyError } from "./notifications";
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -63,7 +64,6 @@ import {
   CodeBlock,
   CodeBlockActions,
   CodeBlockContent,
-  CodeBlockCopyButton,
   CodeBlockFooter,
   CodeBlockHeader,
   CodeBlockTitle,
@@ -128,7 +128,7 @@ import {
   TableRow,
 } from "@asukacc/liquid-sc/table";
 import { Textarea } from "@asukacc/liquid-sc/textarea";
-import { Toaster, toast } from "@asukacc/liquid-sc/toast";
+import { Toaster } from "@asukacc/liquid-sc/toast";
 import {
   Tooltip,
   TooltipContent,
@@ -995,7 +995,6 @@ function App() {
   } | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState<Modal | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -1081,10 +1080,6 @@ function App() {
           : "index, follow";
   }, [user?.id, authMode, consolePage, route, selectedUser]);
 
-  const notify = (s: string) => {
-    toast.add({ title: s, type: "success" });
-  };
-
   async function refresh() {
     const current: User = await api("/api/me");
     setUser(current);
@@ -1111,6 +1106,7 @@ function App() {
   }
 
   useEffect(() => {
+    let active = true;
     (async () => {
       const query = new URLSearchParams(location.search);
       const oauthError = query.get("oauth_error");
@@ -1118,20 +1114,23 @@ function App() {
       else if (query.get("oauth") === "complete") navigate("completion", true);
       else if (oauthError || location.pathname === "/index.html")
         navigate("login", true);
-      if (oauthError) setError(oauthReturnError(oauthError));
+      if (oauthError) notifyError(oauthReturnError(oauthError));
       try {
-        setStatus(await api("/api/status"));
+        const status = await api("/api/status");
+        if (!active) return;
+        setStatus(status);
         try {
           await refresh();
         } catch (e) {
           if ((e as any).status !== 401) throw e;
         }
       } catch (e) {
-        setError((e as Error).message);
+        if (active) notifyError((e as Error).message);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     })();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -1145,7 +1144,7 @@ function App() {
       } catch (e) {
         if (!cancelled && (e as any).status === 401) {
           setUser(null);
-          setError("登录已失效，请重新登录");
+          notifyError("登录已失效，请重新登录");
         }
       }
     };
@@ -1163,9 +1162,8 @@ function App() {
   }, [path]);
 
   useEffect(() => {
-    const dismiss = (event: Event) => {
+    const dismiss = () => {
       setModal(null);
-      if (!(event instanceof CustomEvent && event.detail.replace)) setError("");
       if (location.pathname !== "/reset-password") resetToken.current = "";
     };
     window.addEventListener("popstate", dismiss);
@@ -1179,34 +1177,31 @@ function App() {
   async function run(task: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
-    setError("");
     try {
       await task();
     } catch (e) {
-      setError((e as Error).message);
+      notifyError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
 
   const open = (type: string, data?: any) => {
-    setError("");
     setModal({ type, data });
   };
 
   const close = () => {
     if (!busy) {
       setModal(null);
-      setError("");
     }
   };
 
   const copy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      notify("已复制到剪贴板");
+      notifySuccess("已复制到剪贴板");
     } catch {
-      setError("复制失败，请手动选择并复制");
+      notifyError("复制失败，请手动选择并复制");
     }
   };
 
@@ -1250,7 +1245,7 @@ function App() {
         onDone={async (bound) => {
           await refresh();
           navigate(bound ? "security" : "overview", true);
-          if (bound) notify("第三方身份已绑定。");
+          if (bound) notifySuccess("第三方身份已绑定。");
         }}
         onCancel={() => navigate(user ? "security" : "login", true)}
       />
@@ -1359,13 +1354,6 @@ function App() {
               </CardHeader>
 
               <CardContent>
-                {error && (
-                  <Alert variant="destructive" role="alert" className="mb-4">
-                    <AlertCircle className="size-4" />
-                    <AlertDescription>{error}</AlertDescription>
-                  </Alert>
-                )}
-
                 <form
                   className="space-y-4"
                   onSubmit={(e) => {
@@ -1377,17 +1365,17 @@ function App() {
                         await refresh();
                       } else if (authMode === "forgot") {
                         const b = await api("/api/auth/forgot", "POST", f);
-                        notify(b.message);
+                        notifySuccess(b.message);
                       } else if (authMode === "appeal") {
                         const b = await api("/api/auth/appeal", "POST", f);
-                        notify(b.message);
+                        notifySuccess(b.message);
                         navigate("login", true);
                       } else {
                         const b = await api("/api/auth/reset", "POST", {
                           ...f,
                           token: resetToken.current,
                         });
-                        notify(b.message);
+                        notifySuccess(b.message);
                         resetToken.current = "";
                         setUser(null);
                         navigate("login", true);
@@ -1600,7 +1588,7 @@ function App() {
           }
         />
 
-        <SidebarInset className="bg-transparent">
+        <SidebarInset className="min-w-0 bg-transparent">
           <header className="auth-glass-bar sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-2 px-4 sm:px-6">
             <div className="flex min-w-0 items-center gap-2">
               <SidebarTrigger className="-ml-1" />
@@ -1730,9 +1718,9 @@ function App() {
                       setRefreshing(true);
                       try {
                         await refresh();
-                        notify("已更新");
+                        notifySuccess("已更新");
                       } catch (e) {
-                        setError((e as Error).message);
+                        notifyError((e as Error).message);
                       } finally {
                         setRefreshing(false);
                       }
@@ -1746,13 +1734,6 @@ function App() {
                 ) : null}
               </div>
             </div>
-
-            {error && !modal && (
-              <Alert variant="destructive" role="alert">
-                <AlertCircle className="size-4" />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
 
             {page === "overview" && (
               <>
@@ -2446,13 +2427,13 @@ function App() {
                           await api("/api/admin/mail", "PUT", payload);
                           await refresh();
                           setStatus(await api("/api/status"));
-                          notify("邮件配置已保存");
+                          notifySuccess("邮件配置已保存");
                         });
                       }}
                       onTest={async () => {
                         await run(async () => {
                           await api("/api/admin/mail/test", "POST");
-                          notify(`测试邮件已发送至 ${user.email}`);
+                          notifySuccess(`测试邮件已发送至 ${user.email}`);
                         });
                       }}
                     />
@@ -2629,13 +2610,6 @@ function App() {
             <DialogTitle>{modalTitle}</DialogTitle>
           </DialogHeader>
 
-          {error && (
-            <Alert variant="destructive" role="alert">
-              <AlertCircle className="size-4" />
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
-
           {modal?.type === "application" && (
             <form
               className="space-y-4"
@@ -2643,7 +2617,7 @@ function App() {
                 await api("/api/applications", "POST", f);
                 await refresh();
                 setModal(null);
-                notify("应用已创建");
+                notifySuccess("应用已创建");
               })}
             >
               <FormField id="app-name" label="应用名称">
@@ -2713,7 +2687,7 @@ function App() {
               onSubmit={submit(async (f) => {
                 await api("/api/password", "POST", f);
                 setModal(null);
-                notify("密码已更新，其他设备会话已撤销");
+                notifySuccess("密码已更新，其他设备会话已撤销");
               })}
             >
               <FormField id="pwd-current" label="当前密码">
@@ -2871,7 +2845,7 @@ function App() {
                 await api("/api/2fa/disable", "POST", f);
                 await refresh();
                 setModal(null);
-                notify("两步验证已关闭");
+                notifySuccess("两步验证已关闭");
               })}
             >
               <Alert variant="destructive">
@@ -2938,7 +2912,7 @@ function App() {
                         }
                       }
                       setModal(null);
-                      notify("访问已撤销");
+                      notifySuccess("访问已撤销");
                     })
                   }
                 >
@@ -2962,7 +2936,7 @@ function App() {
                   );
                   await refresh();
                   setModal(null);
-                  notify("用户权限已更新");
+                  notifySuccess("用户权限已更新");
                 });
               }}
             />
@@ -2985,7 +2959,7 @@ function App() {
                   } else {
                     await refresh();
                     setModal(null);
-                    notify("申诉已拒绝");
+                    notifySuccess("申诉已拒绝");
                   }
                 });
               }}
@@ -3280,7 +3254,9 @@ curl --fail-with-body '${location.origin}/api/health'`;
         <CodeBlockHeader>
           <CodeBlockTitle>健康查询调用示例</CodeBlockTitle>
           <CodeBlockActions>
-            <CodeBlockCopyButton value={healthSnippet} />
+            <Button type="button" variant="ghost" size="icon-xs" aria-label="复制健康查询示例" onClick={() => copy(healthSnippet)}>
+              <Copy className="size-3.5" />
+            </Button>
           </CodeBlockActions>
         </CodeBlockHeader>
         <CodeBlockContent>{healthSnippet}</CodeBlockContent>
@@ -3379,7 +3355,9 @@ curl --fail-with-body '${location.origin}/api/health'`;
         <CodeBlockHeader>
           <CodeBlockTitle>登录调用示例</CodeBlockTitle>
           <CodeBlockActions>
-            <CodeBlockCopyButton value={snippet} />
+            <Button type="button" variant="ghost" size="icon-xs" aria-label="复制登录示例" onClick={() => copy(snippet)}>
+              <Copy className="size-3.5" />
+            </Button>
           </CodeBlockActions>
         </CodeBlockHeader>
         <CodeBlockContent>{snippet}</CodeBlockContent>
@@ -3416,8 +3394,8 @@ createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <LiquidLocaleProvider defaultLocale="zh">
       <TooltipProvider>
-        <App />
         <Toaster />
+        <App />
       </TooltipProvider>
     </LiquidLocaleProvider>
   </React.StrictMode>,

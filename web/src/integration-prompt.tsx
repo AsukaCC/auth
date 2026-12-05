@@ -13,7 +13,6 @@ import {
   CodeBlock,
   CodeBlockActions,
   CodeBlockContent,
-  CodeBlockCopyButton,
   CodeBlockHeader,
   CodeBlockTitle,
 } from "@asukacc/liquid-sc/code-block";
@@ -103,7 +102,9 @@ GET /v1/session/permissions 返回当前用户的 platform_role、应用自定�
               <CodeBlockHeader>
                 <CodeBlockTitle>Prompt</CodeBlockTitle>
                 <CodeBlockActions>
-                  <CodeBlockCopyButton value={prompt} />
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label="复制完整提示词" onClick={() => copy(prompt)}>
+                    <Copy className="size-3.5" />
+                  </Button>
                 </CodeBlockActions>
               </CodeBlockHeader>
               <CodeBlockContent wrap className="max-h-96 overflow-y-auto text-xs leading-relaxed">

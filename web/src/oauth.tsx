@@ -1,6 +1,6 @@
+import { notifySuccess, notifyError } from "./notifications";
 import { useEffect, useState } from "react";
 import {
-  AlertCircle,
   ExternalLink,
   Github,
   Globe,
@@ -54,16 +54,6 @@ function ProviderIcon({ provider }: { provider: Provider }) {
   );
 }
 
-function ErrorAlert({ error }: { error: string }) {
-  if (!error) return null;
-  return (
-    <Alert variant="destructive" role="alert">
-      <AlertCircle className="size-4" />
-      <AlertDescription>{error}</AlertDescription>
-    </Alert>
-  );
-}
-
 function Credentials({
   idPrefix,
   tfa,
@@ -113,7 +103,6 @@ function Credentials({
 export function OAuthLogin({ api }: { api: API }) {
   const [available, setAvailable] = useState<Provider[]>([]);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -125,14 +114,14 @@ export function OAuthLogin({ api }: { api: API }) {
           );
       })
       .catch(() => {
-        if (active) setError("第三方登录入口加载失败，请刷新重试。");
+        if (active) notifyError("第三方登录入口加载失败，请刷新重试。");
       });
     return () => {
       active = false;
     };
   }, [api]);
 
-  if (!available.length) return <ErrorAlert error={error} />;
+  if (!available.length) return null;
 
   return (
     <div className="mt-5 space-y-3">
@@ -141,7 +130,6 @@ export function OAuthLogin({ api }: { api: API }) {
         <span>或使用第三方身份</span>
         <Separator className="flex-1" />
       </div>
-      <ErrorAlert error={error} />
       <div className="grid gap-2 sm:grid-cols-2">
         {available.map((provider) => (
           <Button
@@ -152,7 +140,6 @@ export function OAuthLogin({ api }: { api: API }) {
             disabled={busy}
             onClick={async () => {
               setBusy(true);
-              setError("");
               try {
                 const result = await api(
                   `/api/auth/oauth/${provider}/start`,
@@ -161,7 +148,7 @@ export function OAuthLogin({ api }: { api: API }) {
                 );
                 location.assign(result.authorization_url);
               } catch (e) {
-                setError((e as Error).message);
+                notifyError((e as Error).message);
                 setBusy(false);
               }
             }}
@@ -195,7 +182,6 @@ export function OAuthCompletion({
   onCancel: () => void;
 }) {
   const [pending, setPending] = useState<Pending | null>(null);
-  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
@@ -212,7 +198,7 @@ export function OAuthCompletion({
         }
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) notifyError(e.message);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -251,7 +237,6 @@ export function OAuthCompletion({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <ErrorAlert error={error} />
           {loading && (
             <div
               className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground"
@@ -295,7 +280,6 @@ export function OAuthCompletion({
                   e.preventDefault();
                   if (busy) return;
                   setBusy(true);
-                  setError("");
                   try {
                     const result = await api("/api/auth/oauth/complete", "POST", {
                       name,
@@ -308,7 +292,7 @@ export function OAuthCompletion({
                     }
                     await onDone(!!result.bound);
                   } catch (e) {
-                    setError((e as Error).message);
+                    notifyError((e as Error).message);
                   } finally {
                     setBusy(false);
                     setPassword("");
@@ -388,7 +372,7 @@ export function OAuthCompletion({
                   await api("/api/auth/oauth/cancel", "POST");
                   onCancel();
                 } catch (e) {
-                  setError((e as Error).message);
+                  notifyError((e as Error).message);
                   setBusy(false);
                 }
               }}
@@ -415,10 +399,8 @@ export function OAuthBindings({
 }) {
   const [identities, setIdentities] = useState<Identity[]>([]);
   const [enabled, setEnabled] = useState<Provider[]>([]);
-  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
   const [action, setAction] = useState<{
     provider: Provider;
     unlink: boolean;
@@ -436,9 +418,11 @@ export function OAuthBindings({
   };
 
   useEffect(() => {
+    let active = true;
     void load()
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch((e) => { if (active) notifyError(e.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [api]);
 
   return (
@@ -453,13 +437,6 @@ export function OAuthBindings({
         </CardAction>
       </CardHeader>
       <CardContent className="space-y-4">
-        <ErrorAlert error={error} />
-        {message && (
-          <Alert role="status">
-            <Info className="size-4" />
-            <AlertDescription>{message}</AlertDescription>
-          </Alert>
-        )}
         {loading ? (
           <div
             className="flex items-center gap-2 text-sm text-muted-foreground"
@@ -499,8 +476,6 @@ export function OAuthBindings({
                       setAction({ provider, unlink: !!identity });
                       setPassword("");
                       setCode("");
-                      setError("");
-                      setMessage("");
                     }}
                   >
                     {identity ? "解绑" : "绑定"}
@@ -520,7 +495,6 @@ export function OAuthBindings({
               e.preventDefault();
               if (busy) return;
               setBusy(true);
-              setError("");
               try {
                 if (action.unlink) {
                   await api(
@@ -529,7 +503,7 @@ export function OAuthBindings({
                     { password, code },
                   );
                   setAction(null);
-                  setMessage("已解除绑定，并结束其他会话。");
+                  notifySuccess("已解除绑定，并结束其他会话。");
                   await load();
                   await onChanged();
                 } else {
@@ -541,7 +515,7 @@ export function OAuthBindings({
                   location.assign(result.authorization_url);
                 }
               } catch (e) {
-                setError((e as Error).message);
+                notifyError((e as Error).message);
               } finally {
                 setBusy(false);
                 setPassword("");
@@ -612,9 +586,7 @@ function ProviderSettings({
   const [signup, setSignup] = useState(config.allow_signup);
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
 
   return (
     <Card>
@@ -657,21 +629,12 @@ function ProviderSettings({
             className="font-mono text-xs"
           />
         </Field>
-        <ErrorAlert error={error} />
-        {message && (
-          <Alert role="status">
-            <Info className="size-4" />
-            <AlertDescription>{message}</AlertDescription>
-          </Alert>
-        )}
         <form
           className="space-y-4"
           onSubmit={async (e) => {
             e.preventDefault();
             if (busy) return;
             setBusy(true);
-            setError("");
-            setMessage("");
             try {
               await api(`/api/admin/oauth/${config.provider}`, "PUT", {
                 enabled,
@@ -682,10 +645,9 @@ function ProviderSettings({
                 password,
                 code,
               });
-              setMessage("配置已保存。");
               await onSaved();
             } catch (e) {
-              setError((e as Error).message);
+              notifyError((e as Error).message);
             } finally {
               setBusy(false);
               setPassword("");
@@ -759,9 +721,7 @@ function ProviderSettings({
 
 export function OAuthAdmin({ api, tfa }: { api: API; tfa: boolean }) {
   const [configs, setConfigs] = useState<Configuration[]>([]);
-  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState("");
 
   const load = async () => {
     const result = await api("/api/admin/oauth");
@@ -769,9 +729,11 @@ export function OAuthAdmin({ api, tfa }: { api: API; tfa: boolean }) {
   };
 
   useEffect(() => {
+    let active = true;
     void load()
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch((e) => { if (active) notifyError(e.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [api]);
 
   return (
@@ -783,13 +745,6 @@ export function OAuthAdmin({ api, tfa }: { api: API; tfa: boolean }) {
           加密保存，接口不返回已保存的明文；管理员修改配置需要重新验证身份。
         </AlertDescription>
       </Alert>
-      <ErrorAlert error={error} />
-      {message && (
-        <Alert role="status">
-          <Info className="size-4" />
-          <AlertDescription>{message}</AlertDescription>
-        </Alert>
-      )}
       {loading && (
         <div
           className="flex items-center gap-2 text-sm text-muted-foreground"
@@ -808,7 +763,7 @@ export function OAuthAdmin({ api, tfa }: { api: API; tfa: boolean }) {
             tfa={tfa}
             onSaved={async () => {
               await load();
-              setMessage(`${names[config.provider]} 配置已保存。`);
+              notifySuccess(`${names[config.provider]} 配置已保存。`);
             }}
           />
         ))}
@@ -825,8 +780,6 @@ export function ApplicationOAuthSettings({
   appID: string;
 }) {
   const [uris, setURIs] = useState("");
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState(false);
@@ -839,7 +792,7 @@ export function ApplicationOAuthSettings({
         if (active) setURIs(data.redirect_uris.join("\n"));
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) notifyError(e.message);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -867,12 +820,6 @@ export function ApplicationOAuthSettings({
       </Button>
       {opened && (
         <div className="mt-3 space-y-3">
-          <ErrorAlert error={error} />
-          {message && (
-            <p className="text-xs text-primary" role="status">
-              {message}
-            </p>
-          )}
           {loading ? (
             <div
               className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -887,8 +834,6 @@ export function ApplicationOAuthSettings({
               onSubmit={async (e) => {
                 e.preventDefault();
                 setBusy(true);
-                setError("");
-                setMessage("");
                 try {
                   await api(`/api/applications/${appID}/oauth`, "PUT", {
                     redirect_uris: uris
@@ -896,9 +841,9 @@ export function ApplicationOAuthSettings({
                       .map((u) => u.trim())
                       .filter(Boolean),
                   });
-                  setMessage("回调地址已保存。");
+                  notifySuccess("回调地址已保存。");
                 } catch (e) {
-                  setError((e as Error).message);
+                  notifyError((e as Error).message);
                 } finally {
                   setBusy(false);
                 }

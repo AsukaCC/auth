@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @import "@asukacc/liquid-sc/styles.css";
 
+/* 操作反馈需显示在触发它的对话框上方。 */
+[data-slot="toast-viewport"] {
+  z-index: 60;
+}
+
 @layer base {
   html,
   body,

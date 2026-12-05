@@ -1,3 +1,4 @@
+import { notifySuccess, notifyError } from "./notifications";
 import { useEffect, useState } from "react";
 import { Plus, Save, ShieldCheck, Trash2 } from "lucide-react";
 import { Button } from "@asukacc/liquid-sc/button";
@@ -38,14 +39,12 @@ function PermissionEditor({ appID, api }: Props) {
   const [savedRoles, setSavedRoles] = useState<string[]>([]);
   const [newRole, setNewRole] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
+  const [retryNeeded, setRetryNeeded] = useState(false);
   const [reload, setReload] = useState(0);
   useEffect(() => {
     let active = true;
     setRevision(null);
-    setError("");
-    setStatus("");
+    setRetryNeeded(false);
     api(path)
       .then((policy: Policy) => {
         if (active) {
@@ -56,7 +55,10 @@ function PermissionEditor({ appID, api }: Props) {
         }
       })
       .catch((e) => {
-        if (active) setError(e.message);
+        if (active) {
+          setRetryNeeded(true);
+          notifyError(e.message);
+        }
       });
     return () => {
       active = false;
@@ -65,8 +67,7 @@ function PermissionEditor({ appID, api }: Props) {
 
   function edit(next: Rule[]) {
     setRules(next);
-    setStatus("");
-    setError("");
+    setRetryNeeded(false);
   }
   function update(index: number, patch: Partial<Rule>) {
     edit(rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
@@ -79,8 +80,7 @@ function PermissionEditor({ appID, api }: Props) {
           event.preventDefault();
           if (revision === null || busy) return;
           setBusy(true);
-          setError("");
-          setStatus("");
+          setRetryNeeded(false);
           try {
             const policy: Policy = await api(path, "PUT", {
               expected_revision: revision,
@@ -90,17 +90,17 @@ function PermissionEditor({ appID, api }: Props) {
             setRevision(policy.revision);
             setSavedRoles(policy.custom_roles);
             setRules(policy.rules);
-            setStatus("业务权限已保存");
+            notifySuccess("业务权限已保存");
           } catch (e) {
-            setError((e as Error).message);
+            setRetryNeeded(true);
+            notifyError((e as Error).message);
           } finally {
             setBusy(false);
           }
         }}
       >
-        {error && (
-          <div role="alert" className="text-sm text-destructive">
-            {error}{" "}
+        {retryNeeded && (
+          <div>
             <Button
               type="button"
               size="sm"
@@ -111,7 +111,7 @@ function PermissionEditor({ appID, api }: Props) {
             </Button>
           </div>
         )}
-        {revision === null && !error && <p role="status">正在加载权限…</p>}
+        {revision === null && !retryNeeded && <p role="status">正在加载权限…</p>}
         {revision !== null && (
           <fieldset disabled={busy} className="space-y-3">
             <h3 className="font-medium">应用角色</h3>
@@ -134,15 +134,14 @@ function PermissionEditor({ appID, api }: Props) {
                     customRoles.includes(name) ||
                     customRoles.length >= 64
                   ) {
-                    setError(
+                    notifyError(
                       "请输入唯一的角色标识，以小写字母开头，最多 64 字符；每个应用最多 64 个自定义角色。",
                     );
                     return;
                   }
                   setCustomRoles([...customRoles, name]);
                   setNewRole("");
-                  setError("");
-                  setStatus("");
+                  setRetryNeeded(false);
                 }}
               >
                 添加角色
@@ -252,11 +251,6 @@ function PermissionEditor({ appID, api }: Props) {
             </div>
           </fieldset>
         )}
-        {status && (
-          <p role="status" className="text-sm">
-            {status}
-          </p>
-        )}
       </form>
       {revision !== null && (
         <MemberEditor
@@ -301,7 +295,7 @@ function MemberEditor({
   const [selected, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [retryNeeded, setRetryNeeded] = useState(false);
   const path = person
     ? `/api/applications/${appID}/members/${encodeURIComponent(person.id)}/roles`
     : "";
@@ -335,7 +329,10 @@ function MemberEditor({
           }
         })
         .catch((e) => {
-          if (active) setError(e.message);
+          if (active) {
+            setRetryNeeded(true);
+            notifyError(e.message);
+          }
         });
     }, 200);
     return () => {
@@ -354,7 +351,10 @@ function MemberEditor({
           }
         })
         .catch((e) => {
-          if (active) setError(e.message);
+          if (active) {
+            setRetryNeeded(true);
+            notifyError(e.message);
+          }
         });
     return () => {
       active = false;
@@ -374,7 +374,7 @@ function MemberEditor({
           setPeople([]);
           setPerson(null);
           setGrants(null);
-          setError("");
+          setRetryNeeded(false);
           setMessage("");
         }}
       />
@@ -388,7 +388,7 @@ function MemberEditor({
             setPerson(p);
             setPeople([]);
             setMessage("");
-            setError("");
+            setRetryNeeded(false);
           }}
         >
           {p.name} · {p.email}
@@ -426,14 +426,14 @@ function MemberEditor({
               setGrants(null);
               setPage(1);
               setMessage("");
-              setError("");
+              setRetryNeeded(false);
             }}
           >
             返回授权用户列表
           </Button>
         </div>
       )}
-      {person && !grants && !error && <p role="status">正在加载用户授权…</p>}
+      {person && !grants && !retryNeeded && <p role="status">正在加载用户授权…</p>}
       {grants && (
         <>
           <p className="text-sm">
@@ -470,7 +470,7 @@ function MemberEditor({
               size="sm"
               onClick={async () => {
                 setBusy(true);
-                setError("");
+                setRetryNeeded(false);
                 setMessage("");
                 try {
                   const result: Grants = await api(path, "PUT", {
@@ -480,9 +480,10 @@ function MemberEditor({
                   });
                   setGrants(result);
                   setSelected(result.roles);
-                  setMessage("用户角色已保存");
+                  notifySuccess("用户角色已保存");
                 } catch (e) {
-                  setError((e as Error).message);
+                  setRetryNeeded(true);
+                  notifyError((e as Error).message);
                 } finally {
                   setBusy(false);
                 }
@@ -493,9 +494,8 @@ function MemberEditor({
           )}
         </>
       )}
-      {error && (
-        <div role="alert" className="text-sm text-destructive">
-          {error}{" "}
+      {retryNeeded && (
+        <div>
           <Button size="sm" variant="link" onClick={reloadPolicy}>
             重新加载
           </Button>

@@ -1,6 +1,6 @@
+import { notifySuccess, notifyError } from "./notifications";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  AlertCircle,
   AlertTriangle,
   Check,
   DownloadCloud,
@@ -80,7 +80,6 @@ const ongoing = (job?: Job | null) =>
 
 export function Deployment({ api, tfa }: { api: API; tfa: boolean }) {
   const [status, setStatus] = useState<Status | null>(null);
-  const [error, setError] = useState("");
   const [disconnected, setDisconnected] = useState(false);
   const [checking, setChecking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -98,6 +97,7 @@ export function Deployment({ api, tfa }: { api: API; tfa: boolean }) {
   const confirmRef = useRef<HTMLHeadingElement>(null);
   const mounted = useRef(true);
   const polling = useRef(false);
+  const sessionExpired = useRef(false);
 
   const refresh = useCallback(async () => {
     if (polling.current) return;
@@ -112,14 +112,17 @@ export function Deployment({ api, tfa }: { api: API; tfa: boolean }) {
         next.rollback_allowed = false;
       }
       if (mounted.current) {
+        sessionExpired.current = false;
         setStatus(next);
         setDisconnected(next.enabled && !next.connected);
       }
     } catch (e) {
       if (mounted.current) {
         setDisconnected(true);
-        if ((e as { status?: number }).status === 401)
-          setError("登录已失效，请刷新页面后重新登录。");
+        if ((e as { status?: number }).status === 401 && !sessionExpired.current) {
+          sessionExpired.current = true;
+          notifyError("登录已失效，请刷新页面后重新登录。");
+        }
       }
     } finally {
       polling.current = false;
@@ -160,18 +163,17 @@ export function Deployment({ api, tfa }: { api: API; tfa: boolean }) {
     setPassword("");
     setCode("");
     setAllowMigration(false);
-    setError("");
     setAction(next);
   };
 
   const check = async () => {
     setChecking(true);
-    setError("");
     try {
-      await api("/api/admin/deployment", "POST", { action: "check" });
+      const release: Release = await api("/api/admin/deployment", "POST", { action: "check" });
+      if (mounted.current) notifySuccess(`检查完成，最新正式版本为 ${release.version}`);
       await refresh();
     } catch (e) {
-      if (mounted.current) setError((e as Error).message);
+      if (mounted.current) notifyError((e as Error).message);
     } finally {
       if (mounted.current) setChecking(false);
     }
@@ -179,12 +181,6 @@ export function Deployment({ api, tfa }: { api: API; tfa: boolean }) {
 
   return (
     <div className="flex flex-col gap-5">
-      {error && (
-        <Alert variant="destructive" role="alert">
-          <AlertCircle className="size-4" />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
       {disconnected && (
         <Alert role="status">
           <AlertTriangle className="size-4" />
@@ -468,7 +464,6 @@ export function Deployment({ api, tfa }: { api: API; tfa: boolean }) {
                         const current = intent.current;
                         if (!current || submitting) return;
                         setSubmitting(true);
-                        setError("");
                         try {
                           const nextAccepted: Job = await api(
                             "/api/admin/deployment",
@@ -493,12 +488,13 @@ export function Deployment({ api, tfa }: { api: API; tfa: boolean }) {
                             },
                           );
                           if (mounted.current) {
+                            notifySuccess("部署任务已提交");
                             setAccepted(nextAccepted);
                             setAction(null);
                             await refresh();
                           }
                         } catch (e) {
-                          if (mounted.current) setError((e as Error).message);
+                          if (mounted.current) notifyError((e as Error).message);
                         } finally {
                           if (mounted.current) {
                             setPassword("");

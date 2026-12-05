@@ -1,3 +1,4 @@
+import { notifySuccess, notifyError } from "./notifications";
 import React, { useEffect, useRef, useState } from "react";
 import { actionLabel } from "./audit";
 import { RouteLink } from "./routes";
@@ -10,7 +11,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Fingerprint,
-  Info,
   LogIn,
   RefreshCw,
   Search,
@@ -232,8 +232,6 @@ export function ProfileEditor({
   const [revision, setRevision] = useState(0);
   const state = useResource<Profile>("/api/profile", api, revision);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
 
   return (
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
@@ -258,8 +256,6 @@ export function ProfileEditor({
                   new FormData(event.currentTarget),
                 );
                 setBusy(true);
-                setError("");
-                setSaved(false);
                 try {
                   await api("/api/profile", "PUT", {
                     ...values,
@@ -267,39 +263,14 @@ export function ProfileEditor({
                   });
                   setRevision((value) => value + 1);
                   await onSaved();
-                  setSaved(true);
+                  notifySuccess("个人资料已保存");
                 } catch (err) {
-                  setError((err as Error).message);
+                  notifyError((err as Error).message);
                 } finally {
                   setBusy(false);
                 }
               }}
             >
-              {error && (
-                <Alert variant="destructive" role="alert">
-                  <AlertCircle className="size-4" />
-                  <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                    <span>{error}</span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setError("");
-                        setRevision((value) => value + 1);
-                      }}
-                    >
-                      重新加载
-                    </Button>
-                  </AlertDescription>
-                </Alert>
-              )}
-              {saved && (
-                <Alert role="status">
-                  <Info className="size-4" />
-                  <AlertDescription>个人资料已保存</AlertDescription>
-                </Alert>
-              )}
               <InputField
                 id="profile-name"
                 label="姓名 / 显示名称"
@@ -384,8 +355,6 @@ export function ProfileEditor({
                   variant="outline"
                   disabled={busy}
                   onClick={() => {
-                    setError("");
-                    setSaved(false);
                     setRevision((value) => value + 1);
                   }}
                 >
@@ -722,7 +691,6 @@ function UserDetail({
 }) {
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const state = useResource<Detail>(
     `/api/admin/users/${encodeURIComponent(uid)}`,
     api,
@@ -879,7 +847,6 @@ function UserDetail({
                     if (busy) return;
                     const form = new FormData(event.currentTarget);
                     setBusy(true);
-                    setError("");
                     try {
                       await api(
                         `/api/admin/users/${encodeURIComponent(uid)}/annotations`,
@@ -894,19 +861,14 @@ function UserDetail({
                         },
                       );
                       setRevision((v) => v + 1);
+                      notifySuccess("用户标签与备注已保存");
                     } catch (err) {
-                      setError((err as Error).message);
+                      notifyError((err as Error).message);
                     } finally {
                       setBusy(false);
                     }
                   }}
                 >
-                  {error && (
-                    <Alert variant="destructive" role="alert">
-                      <AlertCircle className="size-4" />
-                      <AlertDescription>{error}</AlertDescription>
-                    </Alert>
-                  )}
                   <InputField
                     id="user-tags"
                     label="标签"
