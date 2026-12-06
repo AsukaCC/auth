@@ -16,7 +16,7 @@ impl Drop for Lock {
         let _ = fs::remove_dir(&self.0);
     }
 }
-fn expected(name: &str, id: &str) -> Result<()> {
+pub(crate) fn expected(name: &str, id: &str) -> Result<()> {
     if let Some(value) = std::env::var_os(name) {
         ensure!(value == id, "镜像已变化，未执行操作");
     }
@@ -298,7 +298,6 @@ pub(crate) fn update(root: &Path, version: Option<&str>) -> Result<()> {
         );
         let v = semver::Version::parse(version)?;
         let target = crate::migration::image_tar(&install.root, &v)?;
-        expected("AUTH_EXPECT_TARGET_ID", &target)?;
         Update {
             original: original.clone(),
             version: v.to_string(),

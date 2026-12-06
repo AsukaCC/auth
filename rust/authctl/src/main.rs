@@ -1,5 +1,6 @@
 use anyhow::{Result, bail};
 use std::{env, path::Path};
+mod image_archive;
 mod migration;
 mod package;
 mod rollback;

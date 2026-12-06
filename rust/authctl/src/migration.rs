@@ -10,7 +10,7 @@ use std::{
     io,
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
 };
 
 struct HostLock(PathBuf);
@@ -73,15 +73,9 @@ fn output(args: &[&str]) -> Result<String> {
 }
 fn agent_image(root: &Path, version: &Version) -> Result<String> {
     let id = fs::read_to_string(root.join("deploy-agent/image.id"))?;
-    ensure!(valid_id(id.trim()), "部署代理镜像 ID 无效");
-    let result = Command::new("docker")
-        .args(["load", "-i"])
-        .arg(root.join("deploy-agent/image.tar"))
-        .stdout(Stdio::null())
-        .status()?;
-    ensure!(result.success(), "不能导入安装包中的 Rust 部署代理");
-    verify_agent(id.trim(), version)?;
-    Ok(id.trim().into())
+    let local = crate::image_archive::load(&root.join("deploy-agent/image.tar"), id.trim())?;
+    verify_agent(&local, version)?;
+    Ok(local)
 }
 fn start_agent(root: &Path, project: &str, image: &str, agent: &str) -> Result<()> {
     let status = Command::new("docker")
@@ -125,22 +119,19 @@ pub(crate) fn image_tar(root: &Path, version: &Version) -> Result<String> {
         "安装包记录无效"
     );
     let path = release.with_file_name(format!("{version}.tar"));
+    crate::switch::expected("AUTH_EXPECT_TARGET_ID", fields[0])?;
     let mut hash = Sha256::new();
     io::copy(&mut File::open(&path)?, &mut hash)?;
     ensure!(
         format!("{:x}", hash.finalize()) == fields[1],
         "安装包摘要不符"
     );
-    let result = Command::new("docker")
-        .args(["load", "-i"])
-        .arg(path)
-        .stdout(Stdio::null())
-        .status()?;
+    let local = crate::image_archive::load(&path, fields[0])?;
     ensure!(
-        result.success() && rust_version(fields[0])? == *version,
+        rust_version(&local)? == *version,
         "目标镜像版本、结构或运行时不符"
     );
-    Ok(fields[0].into())
+    Ok(local)
 }
 pub(crate) fn run(root: &Path, volume: &Path, activate: bool) -> Result<()> {
     let root = root.canonicalize()?;

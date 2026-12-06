@@ -79,8 +79,14 @@ def verify(ctl, server_tag, agent_tag, legacy=None):
             tar=root/'packages'/f'{next_version}.tar'
             run('docker','save','-o',tar,image)
             with tar.open('rb') as f: digest=hashlib.file_digest(f,'sha256').hexdigest()
-            tar.with_suffix('.meta').write_text(f'{image}\n{digest}\n4\n')
-            run(ctl,'update',root,next_version,env=env)
+            # Simulate a release exported on a classic Docker store and imported on containerd.
+            with tarfile.open(tar) as archive:
+                record, = json.load(archive.extractfile('manifest.json'))
+                config = archive.extractfile(record['Config'])
+                published_id = 'sha256:' + hashlib.file_digest(config, 'sha256').hexdigest()
+            tar.with_suffix('.meta').write_text(f'{published_id}\n{digest}\n4\n')
+            update_env = dict(env, AUTH_EXPECT_TARGET_ID=published_id)
+            run(ctl,'update',root,next_version,env=update_env)
             api('/api/auth/login',{'email':'test@example.test','password':password})
             current=api('/api/admin/deployment'); assert current['rollback_allowed'] and current['current']['id']==image, current
             operation={'action':'rollback','expected_image':image,'target_image':server['Id'],'idempotency_key':secrets.token_hex(12),'password':password}
