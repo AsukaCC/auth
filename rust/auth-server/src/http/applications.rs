@@ -3,6 +3,9 @@ use axum::{extract::Path, routing::delete};
 use rusqlite::{Transaction, params};
 use serde::Deserialize;
 
+#[cfg(test)]
+mod tests;
+
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/api/applications", get(list_apps).post(create_app))
@@ -129,8 +132,7 @@ async fn create_key(
     let Json(i) = body.map_err(|_| Error::Invalid)?;
     managed(s,h,move|tx,owner|{check_owner(tx,&owner,&i.app_id)?;
         if !name_ok(&i.name)||i.scopes.is_empty(){return Err(Error::BadRequest("请填写密钥名称并选择权限"));}
-        if i.scopes.contains(&"permissions:manage".to_owned()) && !owner.admin {return Err(Error::Forbidden("仅管理员可以签发权限管理 Key"));}
-        if i.scopes.iter().enumerate().any(|(n,k)|!matches!(k.as_str(),"auth:register"|"auth:login"|"session:read"|"permissions:check"|"permissions:manage")||i.scopes[..n].contains(k)){return Err(Error::BadRequest("权限范围无效或重复"));}
+        if i.scopes.iter().enumerate().any(|(n,k)|!matches!(k.as_str(),"auth:register"|"auth:login"|"session:read")||i.scopes[..n].contains(k)){return Err(Error::BadRequest("权限范围无效或重复"));}
         let raw=format!("ak_{}",credentials::token());let id=credentials::id();tx.execute("INSERT INTO api_keys(id,app_id,name,prefix,hash,scopes,created_at) VALUES(?,?,?,?,?,?,unixepoch())",params![id,i.app_id,i.name,&raw[..11],credentials::digest(&raw),i.scopes.join(",")])?;audit(tx,&owner.uid,"key.create",&format!("{} {}",i.app_id,i.name),&ip)?;Ok((StatusCode::CREATED,Json(json!({"id":id,"key":raw}))))}).await
 }
 async fn revoke(
@@ -174,5 +176,5 @@ async fn register(
         if !(10..=72).contains(&i.password.len()){return Err(Error::BadRequest("密码需要 10–72 个字节"));}
         let hash=credentials::password_hash(&i.password).map_err(|_|Error::Internal)?;let uid=credentials::id();
         if tx.execute("INSERT INTO users(id,email,name,password,role,created_at) VALUES(?,?,?,?,'user',unixepoch()) ON CONFLICT(email) DO NOTHING",params![uid,email,i.name,hash])?!=1{return Err(Error::Conflict("此邮箱无法注册"));}
-        audit(&tx,&uid,"auth.register",&app,&ip)?;let u=accounts::user(&tx,&uid)?;tx.commit()?;Ok((StatusCode::CREATED,Json(json!({"user":u})))) }).await
+        audit(&tx,&uid,"auth.register",&app,&ip)?;let u=accounts::application_user(&tx,&uid)?;tx.commit()?;Ok((StatusCode::CREATED,Json(json!({"user":u})))) }).await
 }

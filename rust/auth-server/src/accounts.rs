@@ -19,15 +19,37 @@ pub struct Login {
 }
 
 pub fn user(db: &Connection, uid: &str) -> Outcome<Value> {
+    read_user(db, uid, user_row)
+}
+
+pub fn application_user(db: &Connection, uid: &str) -> Outcome<Value> {
+    read_user(db, uid, |r| {
+        let mut user = user_fields(r)?;
+        user["is_admin"] = json!(r.get::<_, String>(3)? == "admin");
+        Ok(user)
+    })
+}
+
+fn read_user(
+    db: &Connection,
+    uid: &str,
+    row: fn(&rusqlite::Row<'_>) -> rusqlite::Result<Value>,
+) -> Outcome<Value> {
     Ok(db.query_row(
         "SELECT id,email,name,role,disabled,totp<>'',created_at FROM users WHERE id=?",
         [uid],
-        user_row,
+        row,
     )?)
 }
 pub fn user_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+    let mut user = user_fields(r)?;
+    user["role"] = json!(r.get::<_, String>(3)?);
+    Ok(user)
+}
+
+fn user_fields(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
     Ok(
-        json!({"id":r.get::<_,String>(0)?,"email":r.get::<_,String>(1)?,"name":r.get::<_,String>(2)?,"role":r.get::<_,String>(3)?,"disabled":r.get::<_,bool>(4)?,"tfa":r.get::<_,bool>(5)?,"created_at":r.get::<_,i64>(6)?}),
+        json!({"id":r.get::<_,String>(0)?,"email":r.get::<_,String>(1)?,"name":r.get::<_,String>(2)?,"disabled":r.get::<_,bool>(4)?,"tfa":r.get::<_,bool>(5)?,"created_at":r.get::<_,i64>(6)?}),
     )
 }
 pub fn app_for_key(db: &Connection, raw: &str, scope: &str) -> Outcome<String> {
@@ -163,10 +185,10 @@ pub fn mint(
         "INSERT INTO audit VALUES(?,?,?,?,?,?)",
         params![id(), uid, "auth.login", app, ip, at],
     )?;
-    let user = user(tx, uid)?;
     Ok(if console {
-        (json!({"user":user}), Some(raw))
+        (json!({"user":user(tx, uid)?}), Some(raw))
     } else {
+        let user = application_user(tx, uid)?;
         (
             json!({"user":user,"access_token":raw,"token_type":"Bearer","expires_in":ttl}),
             None,
@@ -202,11 +224,10 @@ pub fn use_session(
     let (sid, uid) = session(&tx, &raw, &app)?;
     let body = match action {
         SessionAction::Read => {
-            let u = user(&tx, &uid)?;
             if console {
-                u
+                user(&tx, &uid)?
             } else {
-                json!({"app_id":app,"session_id":sid,"user":u})
+                json!({"app_id":app,"session_id":sid,"user":application_user(&tx, &uid)?})
             }
         }
         SessionAction::Heartbeat => {

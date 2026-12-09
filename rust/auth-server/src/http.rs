@@ -24,7 +24,6 @@ mod applications;
 mod deployment;
 mod insights;
 mod oauth;
-mod permissions;
 mod recovery;
 mod security;
 mod web;
@@ -176,7 +175,6 @@ pub fn router(mut store: Store, public_url: &str, secure: bool) -> Result<Router
     };
     Ok(Router::new()
         .merge(applications::routes())
-        .merge(permissions::routes())
         .merge(deployment::routes())
         .merge(insights::routes())
         .merge(oauth::routes())

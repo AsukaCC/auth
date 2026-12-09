@@ -142,7 +142,6 @@ import { AdminInsights, ProfileEditor } from "./insights";
 import { actionLabel } from "./audit";
 import { Deployment } from "./deployment";
 import { IntegrationPrompt } from "./integration-prompt";
-import { ApplicationPermissions } from "./application-permissions";
 import {
   navigate,
   pageForPath,
@@ -724,13 +723,11 @@ function MailSettingsForm({
 function CreateKeyForm({
   apps,
   defaultAppId,
-  admin,
   busy,
   onSubmit,
 }: {
   apps: Application[];
   defaultAppId?: string;
-  admin: boolean;
   busy: boolean;
   onSubmit: (payload: {
     app_id: string;
@@ -742,8 +739,6 @@ function CreateKeyForm({
     ["auth:register", "注册账户", "允许应用创建普通用户账户"],
     ["auth:login", "账户登录", "验证密码和两步验证码，创建会话"],
     ["session:read", "读取与维护会话", "获取当前用户并更新在线心跳"],
-    ["permissions:check", "鉴定业务权限", "检查当前用户能否执行本应用的指定操作"],
-    ...(admin ? [["permissions:manage", "管理应用授权", "配合本应用的管理员会话管理角色、权限和用户授权"]] : []),
   ] as const;
   const [selectedScopes, setSelectedScopes] = useState<string[]>([
     "auth:register",
@@ -2224,7 +2219,6 @@ function App() {
                         </div>
 
                         <ApplicationOAuthSettings api={api} appID={a.id} />
-                        {user.role === "admin" && <ApplicationPermissions api={api} appID={a.id} />}
                       </CardContent>
                     </Card>
                   ))}
@@ -2647,7 +2641,6 @@ function App() {
 
           {modal?.type === "key" && (
             <CreateKeyForm
-              admin={user.role === "admin"}
               apps={apps}
               defaultAppId={modal.data?.id}
               busy={busy}
@@ -3153,6 +3146,9 @@ curl -i '${location.origin}/health'
 
 # 通过 API 路径查询，非 2xx 状态时返回非零退出码
 curl --fail-with-body '${location.origin}/api/health'`;
+  const sessionSnippet = `curl --fail-with-body '${location.origin}/v1/session' \\
+  -H "X-API-Key: $AUTH_APP_API_KEY" \\
+  -H "Authorization: Bearer $ACCESS_TOKEN"`;
   const snippet = `# 在应用服务端调用，禁止在浏览器暴露 API Key\ncurl -X POST '${location.origin}/v1/auth/login' \\\n  -H 'Content-Type: application/json' \\\n  -H 'X-API-Key: YOUR_API_KEY' \\\n  -d '{"email":"user@example.com","password":"your-password","code":"123456"}'`;
 
   return (
@@ -3164,17 +3160,20 @@ curl --fail-with-body '${location.origin}/api/health'`;
           </div>
           <CardTitle>开始连接你的应用</CardTitle>
           <CardDescription>
-            管理员创建应用 → 配置应用角色和用户授权 → 创建 API Key →
-            在应用服务端调用接口。
+            管理员在「应用管理」创建应用，在「API 密钥」勾选 auth:login 和
+            session:read。应用提供自助注册时，再勾选 auth:register。
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
           <Alert>
             <Info className="size-4" />
             <AlertDescription>
               所有账户共用一个身份目录。第三方注册创建普通用户，不会授予管理权限。
             </AlertDescription>
           </Alert>
+          <a href="/guides/application-integration.md" download className="inline-flex text-sm text-primary underline">
+            下载完整接入指南（Markdown）
+          </a>
         </CardContent>
       </Card>
 
@@ -3182,18 +3181,22 @@ curl --fail-with-body '${location.origin}/api/health'`;
 
       <Card>
         <CardHeader>
-          <CardTitle>应用权限 API 对接</CardTitle>
-          <CardDescription>以订单审批为例，从创建 reviewer 角色到验证撤销结果。</CardDescription>
+          <CardTitle>判断管理员身份</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-sm leading-relaxed">
-          <ol className="list-decimal space-y-2 pl-5">
-            <li>管理端使用 <code>permissions:manage</code> Key 和本应用的管理员 Bearer 会话，读取权限策略，再携带其版本保存角色和操作规则。</li>
-            <li>读取目标用户的角色，将 <code>reviewer</code> 加入已有集合。保存时携带成员版本和策略版本，收到 409 时重新读取并合并修改。</li>
-            <li>业务端使用 <code>permissions:check</code> Key 和实际操作者的 Bearer 会话，调用 <code>GET /v1/permissions/orders.approve</code>。仅在 HTTP 200 且 <code>allowed === true</code> 时执行审批。</li>
-          </ol>
-          <a href="/guides/application-permissions.md" download className="inline-flex text-primary underline">
-            下载完整权限 API 对接文档（Markdown，含 curl 命令及 JSON 响应）
-          </a>
+          <p>登录后将返回的 <code>access_token</code> 保存到业务服务端。每次执行管理员操作前，用同一应用的 Key 和当前用户的 Token 查询会话。</p>
+          <CodeBlock>
+            <CodeBlockHeader>
+              <CodeBlockTitle>查询当前账户</CodeBlockTitle>
+              <CodeBlockActions>
+                <Button type="button" variant="ghost" size="icon-xs" aria-label="复制会话查询示例" onClick={() => copy(sessionSnippet)}>
+                  <Copy className="size-3.5" />
+                </Button>
+              </CodeBlockActions>
+            </CodeBlockHeader>
+            <CodeBlockContent>{sessionSnippet}</CodeBlockContent>
+          </CodeBlock>
+          <p>HTTP 200 且 <code>user.is_admin === true</code> 时允许管理员操作。返回 <code>false</code> 表示当前账户已登录，可继续使用普通功能。查询失败或字段缺失时，终止管理员操作。</p>
         </CardContent>
       </Card>
 
@@ -3282,7 +3285,7 @@ curl --fail-with-body '${location.origin}/api/health'`;
             <TableHeader>
               <TableRow>
                 <TableHead>方法 / 路径</TableHead>
-                <TableHead>所需权限</TableHead>
+                <TableHead>Key scope</TableHead>
                 <TableHead>说明</TableHead>
               </TableRow>
             </TableHeader>
@@ -3301,21 +3304,23 @@ curl --fail-with-body '${location.origin}/api/health'`;
                   "登录：email、password、code（启用 2FA 时必填）",
                 ],
                 [
-                  "GET",
-                  "/v1/session",
-                  "session:read",
-                  "获取登录用户，需要 Bearer Token",
+                  "POST",
+                  "/v1/auth/oauth/{provider}/start",
+                  "auth:login",
+                  "发起 Google 或 GitHub 登录，使用 state 和 S256 PKCE。开放注册还需 auth:register。",
+                ],
+                [
+                  "POST",
+                  "/v1/auth/oauth/exchange",
+                  "auth:login",
+                  "用发起登录的同一把 Key、原回调地址和 verifier 交换一次性授权码。",
                 ],
                 [
                   "GET",
-                  "/v1/permissions/{permission}",
-                  "permissions:check",
-                  "携带本应用 Bearer Token；已授权返回 200 和 allowed:true，未授权返回 403。",
+                  "/v1/session",
+                  "session:read",
+                  "获取登录用户及 user.is_admin，需要 Bearer Token",
                 ],
-                ["GET / PUT", "/v1/applications/{id}/permissions", "permissions:manage", "管理员读取或保存应用角色和权限规则，需要同应用管理员 Bearer Token。"],
-                ["GET", "/v1/session/permissions", "permissions:check", "查看当前用户在本应用的角色和有效权限。"],
-                ["GET", "/v1/applications/{id}/members", "permissions:manage", "管理员分页查看本应用已分配自定义角色的用户。"],
-                ["GET / PUT", "/v1/applications/{id}/members/{uid}/roles", "permissions:manage", "管理员查询用户的有效权限，或分配、撤销本应用角色。"],
                 [
                   "POST",
                   "/v1/session/heartbeat",
